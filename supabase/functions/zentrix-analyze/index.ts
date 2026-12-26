@@ -574,8 +574,11 @@ Deno.serve(async (req: Request) => {
       m30.length >= 30 && h1.length >= 30 && h4.length >= 20 && d1.length >= 20;
     const sourceLastSuccess = sourceRecord?.last_success_at ? Date.parse(sourceRecord.last_success_at) : NaN;
     const sourceAgeMs = Number.isFinite(sourceLastSuccess) ? now - sourceLastSuccess : Infinity;
+    // Per-timeframe candle freshness is validated independently above. The
+    // source heartbeat may be old when valid candles are served from cache, so
+    // it must not override the actual candle timestamps.
     const sourceFresh = Boolean(sourceRecord && sourceRecord.status === "connected" &&
-      sourceAgeMs >= 0 && sourceAgeMs <= 10 * 60_000);
+      Object.values(freshness).every(Boolean));
     const sourceTrusted = sourceFresh && sourceRecord?.terms_verified === true;
     const sourceValidation = {
       provider: sourceRecord?.provider ?? "unknown",
