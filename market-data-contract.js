@@ -142,7 +142,7 @@ export function validateClosedCandles(rawRows, timeframe = "1m") {
 export function buildMarketDataSnapshot({
   symbol,
   timeframe = "1m",
-  provider = "fastFOREX",
+  provider = "SiftingIO",
   providerSymbol = null,
   quoteBasis = null,
   closedCandles = [],
