@@ -46,7 +46,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null, voiceReplyPending=false, activeRecognition=null;
 let activeConversationId=null, chatConversations=[], chatSaveTimer=null, chatRestoreInProgress=false;
 let aiOverlaySelection=[],aiStructureDrawings=[],aiActionDrawings=[],userDrawings=[],activeDrawTool=null,drawingDraft=null,selectedUserDrawingId=null,dragState=null,drawIdCounter=0;
-let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null, activeChartProvider="fastFOREX";
+let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null, activeChartProvider="SiftingIO";
 let liveMarketSocket=null,liveReconnectTimer=null,liveReconnectAttempt=0,liveStreamSymbol=null,liveStreamBlocked=false,liveLastTickAt=0,liveServerOffsetMs=0,liveCandle=null,liveCandlePartial=true,liveStreamGeneration=0,liveChartContext=null,liveStreamConnectedAtMs=0;
 let enabledLayers=new Set(DEFAULT_ENABLED_LAYERS), currentBars=[], activeSnapshot=null, localMtfAnalysis=null, lastHitBoxes=[], lastRenderedIds=new Set(), hoveredDrawingId=null, chartLoadGeneration=0;
 let cursorState=null, pinnedCursor=null, multiChart=null, setupFilter="all", plottedSetupDrawings=[], mtfBarsCache={};
@@ -161,7 +161,7 @@ function buildConversationChartContext(symbol){
   ||(activeSnapshot&&activeSnapshot.symbol===targetSymbol&&activeSnapshot.timeframe===targetTf?activeSnapshot:null)
   ||buildMarketDataSnapshot({
    symbol:targetSymbol,timeframe:targetTf,provider:activeChartProvider,
-   providerSymbol:targetRoute?.providerSymbols?.[activeChartProvider==="Binance"?"binance":"fastforex"]||targetSymbol,
+   providerSymbol:targetRoute?.providerSymbols?.[activeChartProvider==="Binance"?"binance":"siftingio"]||targetSymbol,
    quoteBasis:targetRoute?.quoteBasis||null,
    closedCandles:currentBars.filter(b=>b.closed!==false),formingCandle:liveCandle
   });
@@ -383,7 +383,7 @@ function subscribeMarketData(){
   if(!currentSession)return;
   const symbol=selectedSymbol();
   const route=resolveProviderRoute(symbol);
-  // Never subscribe a Binance-routed crypto chart to Supabase FastForex crypto spot rows.
+  // Never subscribe a Binance-routed crypto chart to Supabase SiftingIO crypto spot rows.
   if(route?.browserDirectRest&&route.primaryProvider==="Binance")return;
   marketDataChannel=supabase.channel("zentrix-market-"+symbol)
     .on("postgres_changes",{event:"*",schema:"public",table:"market_data",filter:"instrument_symbol=eq."+symbol},payload=>{
@@ -497,7 +497,7 @@ async function connectLiveMarketStream(){
   try{
     const ws=new WebSocket(socketUrl,["jwt-"+accessToken]);liveMarketSocket=ws;
     $("feed-label").textContent="CONNECTING LIVE PRICE STREAM";
-    $("feed-detail").textContent="Authenticating a private fastFOREX stream for "+symbol+". Provider credentials remain server-side.";
+    $("feed-detail").textContent="Authenticating a private SiftingIO stream for "+symbol+". Provider credentials remain server-side.";
     ws.onopen=()=>{if(generation!==liveStreamGeneration)return;liveReconnectAttempt=0;};
     ws.onmessage=event=>{
       if(generation!==liveStreamGeneration)return;
@@ -506,7 +506,7 @@ async function connectLiveMarketStream(){
         liveStreamConnectedAtMs=Date.now();
         $("feed-label").textContent="LIVE STREAM CONNECTED";
         $("feed-pill").textContent="LIVE · FASTFOREX";$("feed-pill").className="pill good";
-        $("feed-detail").textContent="fastFOREX live price stream · "+symbol+" · waiting for first tick. Current forming candle is provisional until the next full timeframe boundary.";
+        $("feed-detail").textContent="SiftingIO live price stream · "+symbol+" · waiting for first tick. Current forming candle is provisional until the next full timeframe boundary.";
         return;
       }
       if(message.type==="tick"){applyLiveTick(message);return;}
@@ -519,7 +519,7 @@ async function connectLiveMarketStream(){
         liveStreamBlocked=message.permanent===true;
         $("feed-label").textContent="LIVE STREAM UNAVAILABLE";
         $("feed-pill").textContent="STREAM UNAVAILABLE";$("feed-pill").className="pill warn";
-        $("feed-detail").textContent=String(message.message||"Provider did not permit this live stream.")+" Historical snapshots remain available; verify your fastFOREX WebSocket plan and symbol entitlement.";
+        $("feed-detail").textContent=String(message.message||"Provider did not permit this live stream.")+" Historical snapshots remain available; verify your SiftingIO WebSocket plan and symbol entitlement.";
         try{ws.close(1011,"provider stream unavailable");}catch(_){}
       }
     };
@@ -532,7 +532,7 @@ async function connectLiveMarketStream(){
   }
 }
 function applyLiveTick(tick){
-  if(multiChart?.isActive())multiChart.applyTick({...tick,provider:tick.provider||"fastFOREX"});
+  if(multiChart?.isActive())multiChart.applyTick({...tick,provider:tick.provider||"SiftingIO"});
   if(activeChartProvider==="Binance")return;
   if(!candleSeries||liveChartContext!==selectedSymbol()+"|"+activeTf||tick.symbol!==selectedSymbol()||!Number.isFinite(Number(tick.price))||Number(tick.price)<=0)return;
   const stamp=Number(tick.timestamp),timeMs=stamp>1e12?stamp:stamp*1000;
@@ -561,7 +561,7 @@ function applyLiveTick(tick){
     symbol:selectedSymbol(),
     timeframe:activeTf,
     provider:activeChartProvider,
-    providerSymbol:tickRoute?.providerSymbols?.fastforex||selectedSymbol(),
+    providerSymbol:tickRoute?.providerSymbols?.siftingio||selectedSymbol(),
     quoteBasis:tickRoute?.quoteBasis||null,
     closedCandles:currentBars,
     formingCandle:{...liveCandle,partial:liveCandlePartial},
@@ -985,8 +985,8 @@ async function loadChart(){
       $("chart-meta").textContent=tfLabels[tf]+" · Binance Public Spot · Unavailable";
       $("feed-pill").textContent="BINANCE · ERROR";$("feed-pill").className="pill bad";
       $("feed-label").textContent="BINANCE PUBLIC VISION UNAVAILABLE";
-      $("feed-detail").textContent="Failed to load "+route.providerSymbols.binance+" "+tf+" from Binance Public Vision ("+reason+"). ZENTRIX will NOT silently substitute FastForex crypto spot because quote basis and candle history differ.";
-      setChartMessage("Binance "+esc(route.providerSymbols.binance)+" "+esc(tf)+" could not be loaded ("+esc(reason)+").<br><small>Refusing to silently substitute FastForex crypto spot. Click Refresh to retry.</small>");
+      $("feed-detail").textContent="Failed to load "+route.providerSymbols.binance+" "+tf+" from Binance Public Vision ("+reason+"). ZENTRIX will NOT silently substitute SiftingIO crypto spot because quote basis and candle history differ.";
+      setChartMessage("Binance "+esc(route.providerSymbols.binance)+" "+esc(tf)+" could not be loaded ("+esc(reason)+").<br><small>Refusing to silently substitute SiftingIO crypto spot. Click Refresh to retry.</small>");
       drawChartOverlays();updateAIContextPill();
       return;
     }
@@ -1015,14 +1015,14 @@ async function loadChart(){
     $("chart-meta").textContent=tfLabels[tf]+" · Binance Public Spot · "+activeSnapshot.barCount+" closed candles · USDT proxy";
     $("feed-pill").textContent="BINANCE · PUBLIC SPOT";$("feed-pill").className="pill good";
     $("feed-label").textContent="BINANCE PUBLIC VISION · NO KEY";
-    $("feed-detail").textContent=route.note+" Historical candles, AI analysis, drawings, and live kline WebSocket all use Binance Public Vision (zero fastFOREX credits used).";
+    $("feed-detail").textContent=route.note+" Historical candles, AI analysis, drawings, and live kline WebSocket all use Binance Public Vision (zero SiftingIO credits used).";
     updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();
     evaluateTrackedSetups(symbol,activeSnapshot.lastClosedCandle,activeSnapshot.isFresh);
     updateAIContextPill();
     connectLiveMarketStream();
     return;
   }
-  $("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[tf]+" · "+"fastFOREX history + live ticks";
+  $("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[tf]+" · "+"SiftingIO history + live ticks";
   if(!chartHasData)setChartMessage("Loading stored candles…");
   const {data,error}=await supabase.from("market_data")
     .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
@@ -1034,8 +1034,8 @@ async function loadChart(){
   const storedRows=data||[];
   // FastFOREX is authoritative for FX and metals. Ignore legacy OANDA rows
   // so a cached historical provider cannot silently override the selected feed.
-  activeChartProvider="fastFOREX";
-  const providerRows=storedRows.filter(r=>r.raw_metadata?.provider_name==="fastFOREX");
+  activeChartProvider="SiftingIO";
+  const providerRows=storedRows.filter(r=>r.raw_metadata?.provider_name==="SiftingIO");
   $("chart-symbol").textContent=symbol;
   updateCandleClockProvider();
   const {bars:validBars,rejected,duplicatesRemoved}=validateClosedCandles(providerRows,tf);
@@ -1043,7 +1043,7 @@ async function loadChart(){
     symbol,
     timeframe:tf,
     provider:activeChartProvider,
-    providerSymbol:route?.providerSymbols?.fastforex||symbol,
+    providerSymbol:route?.providerSymbols?.siftingio||symbol,
     quoteBasis:route?.quoteBasis||null,
     closedCandles:validBars,
     formingCandle:liveStreamSymbol===symbol?liveCandle:null,
@@ -1084,11 +1084,11 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
   if(!currentSession)return;
   const route=resolveProviderRoute(symbol);
   if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
-    // Never call fastFOREX zentrix-price-sync for Binance-routed crypto.
+    // Never call SiftingIO zentrix-price-sync for Binance-routed crypto.
     if(reason!=="analysis"){
       await loadChart();
       connectLiveMarketStream();
-      if(reason==="manual")addMessage("assistant","MARKET DATA","Refreshed "+symbol+" ("+route.providerSymbols.binance+") directly from Binance Public Vision ("+route.quoteBasis+"). Zero fastFOREX credits used.");
+      if(reason==="manual")addMessage("assistant","MARKET DATA","Refreshed "+symbol+" ("+route.providerSymbols.binance+") directly from Binance Public Vision ("+route.quoteBasis+"). Zero SiftingIO credits used.");
     }
     return {ok:true,provider:"Binance",providerSymbol:route.providerSymbols.binance,direct:true};
   }
@@ -1104,7 +1104,7 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
   const now=Date.now();
   if(now<syncBlockedUntil){
     $("feed-label").textContent="SYNC PAUSED";
-    $("feed-detail").textContent="fastFOREX returned a provider error recently. Zentrix is pausing refresh attempts for 3 minutes; existing candles remain available with their original timestamps.";
+    $("feed-detail").textContent="SiftingIO returned a provider error recently. Zentrix is pausing refresh attempts for 3 minutes; existing candles remain available with their original timestamps.";
     return null;
   }
   if(reason==="auto"&&now-lastSyncAttemptAt<60000){
@@ -1119,7 +1119,7 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
       const requestBody=Array.isArray(timeframe)?{symbol,timeframes:timeframe}:timeframe?{symbol,timeframe}:{symbol};
       const {data,error}=await supabase.functions.invoke("zentrix-price-sync",{body:requestBody});
       if(error)throw new Error(error.message||"Market-data request failed");
-      if(!data||data.error||data.ok!==true)throw new Error(data?.detail||data?.error||data?.note||"FastForex did not confirm a successful sync");
+      if(!data||data.error||data.ok!==true)throw new Error(data?.detail||data?.error||data?.note||"SiftingIO did not confirm a successful sync");
       lastSyncAt=Date.now();syncBlockedUntil=0;
       if(reason!=="analysis"){await loadChart();await loadFeedStatus();}
       if(reason==="manual")addMessage("assistant","MARKET DATA","Latest available "+symbol+" candles refreshed from "+(data.provider||"the configured provider")+". "+(data.note||""));
@@ -1128,8 +1128,8 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
       const message=err.message||"Unknown error";
       syncBlockedUntil=Date.now()+180000;
       $("feed-label").textContent="FASTFOREX SYNC PAUSED";
-      $("feed-detail").textContent="FastForex could not refresh this market. Refresh attempts are paused for 3 minutes to protect provider limits: "+message+". Existing candles remain unchanged.";
-      if(reason==="manual")addMessage("assistant","FASTFOREX DATA FEED","FastForex could not refresh this market. Zentrix has paused further requests for 3 minutes to protect provider limits. Existing candles are unchanged.");
+      $("feed-detail").textContent="SiftingIO could not refresh this market. Refresh attempts are paused for 3 minutes to protect provider limits: "+message+". Existing candles remain unchanged.";
+      if(reason==="manual")addMessage("assistant","FASTFOREX DATA FEED","SiftingIO could not refresh this market. Zentrix has paused further requests for 3 minutes to protect provider limits. Existing candles are unchanged.");
       await loadChart();return null;
     }finally{btn.disabled=false;btn.textContent=old;syncInFlight=null;}
   })();
@@ -1170,15 +1170,15 @@ function restoreLiveStreamStatus(){
  if(age===null){
   $("feed-label").textContent="FASTFOREX STREAM · WAITING FOR FIRST TICK";
   $("feed-pill").textContent="FASTFOREX · WAIT";$("feed-pill").className="pill good";
-  $("feed-detail").textContent="The secure fastFOREX stream is connected for "+selectedSymbol()+", but no tick has arrived yet. Historical candles remain the reference until the first tick.";
+  $("feed-detail").textContent="The secure SiftingIO stream is connected for "+selectedSymbol()+", but no tick has arrived yet. Historical candles remain the reference until the first tick.";
  }else if(age<=30){
   $("feed-label").textContent="LIVE · FASTFOREX";
   $("feed-pill").textContent="LIVE · FASTFOREX";$("feed-pill").className="pill good";
-  $("feed-detail").textContent="fastFOREX live stream · "+selectedSymbol()+" · last tick "+age+"s ago. Live bid/ask and ticks are reference data, not broker execution prices.";
+  $("feed-detail").textContent="SiftingIO live stream · "+selectedSymbol()+" · last tick "+age+"s ago. Live bid/ask and ticks are reference data, not broker execution prices.";
  }else{
   $("feed-label").textContent="FASTFOREX STREAM · NO RECENT TICK";
   $("feed-pill").textContent="FASTFOREX · IDLE";$("feed-pill").className="pill warn";
-  $("feed-detail").textContent="The fastFOREX WebSocket remains connected, but its last tick was "+age+"s ago. The chart is not being described as currently ticking; REST snapshots remain the fallback.";
+  $("feed-detail").textContent="The SiftingIO WebSocket remains connected, but its last tick was "+age+"s ago. The chart is not being described as currently ticking; REST snapshots remain the fallback.";
  }
  return true;
 }
@@ -1193,15 +1193,15 @@ async function loadFeedStatus(){
     $("feed-pill").className="pill "+(fresh?"good":ok?"warn":"bad");
     $("feed-label").textContent=ok?"BINANCE PUBLIC VISION · NO KEY":"BINANCE PUBLIC VISION UNAVAILABLE";
     $("feed-detail").textContent=ok
-      ?(route?.note||"Binance Public Vision")+" Active snapshot: "+snap.barCount+" closed candles ("+snap.sourceStatus+"). Zero fastFOREX credits used."
-      :"Binance Public Vision data is not currently loaded for "+(route?.providerSymbols?.binance||selectedSymbol())+" "+activeTf+". No FastForex crypto spot fallback is silently substituted.";
+      ?(route?.note||"Binance Public Vision")+" Active snapshot: "+snap.barCount+" closed candles ("+snap.sourceStatus+"). Zero SiftingIO credits used."
+      :"Binance Public Vision data is not currently loaded for "+(route?.providerSymbols?.binance||selectedSymbol())+" "+activeTf+". No SiftingIO crypto spot fallback is silently substituted.";
     drawChartOverlays();
     return;
   }
-  const providerName="fastFOREX";
+  const providerName="SiftingIO";
   const candleQuery=supabase.from("market_data").select("observed_at,quality_status,is_delayed,raw_metadata")
     .eq("instrument_symbol",selectedSymbol()).eq("timeframe",activeTf)
-    .filter("raw_metadata->>provider_name","eq","fastFOREX");
+    .filter("raw_metadata->>provider_name","eq","SiftingIO");
   const [{data,error},{data:candle,error:candleError}]=await Promise.all([
     supabase.functions.invoke("zentrix-status",{method:"GET"}),
     candleQuery.order("observed_at",{ascending:false}).limit(1).maybeSingle()
@@ -1230,7 +1230,7 @@ async function loadFeedStatus(){
   $("feed-detail").textContent=ready
     ?providerName+" · "+selectedSymbol()+" "+activeTf+" has a verified closed candle. Personal/internal use only; periodic REST snapshots, not necessarily tick-by-tick streaming."
     :providerReady
-      ?"fastFOREX is reachable, but "+selectedSymbol()+" "+activeTf+" has no fresh, verified, closed candle. No trade decision can use this snapshot. Last candle: "+(candle?.observed_at||"not available")+"."
+      ?"SiftingIO is reachable, but "+selectedSymbol()+" "+activeTf+" has no fresh, verified, closed candle. No trade decision can use this snapshot. Last candle: "+(candle?.observed_at||"not available")+"."
       :source?.status==="connected"
         ?"Provider is connected, but its last successful sync is older than 10 minutes. Stored candles remain reference data until refreshed."
         :providerName+" is not currently confirming a connected price feed. No synthetic prices or candles will be shown.";
@@ -1485,7 +1485,7 @@ async function getChartAccessAnswer(symbol){
   const route=resolveProviderRoute(symbol);
   if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
     const snap=activeSnapshot?.symbol===symbol&&activeSnapshot?.timeframe===activeTf?activeSnapshot:null;
-    if(!snap?.barCount)return "Binance Public Vision data for "+route.providerSymbols.binance+" ("+activeTf+") is not loaded yet. Click Refresh to load it; I will not substitute FastForex crypto spot.";
+    if(!snap?.barCount)return "Binance Public Vision data for "+route.providerSymbols.binance+" ("+activeTf+") is not loaded yet. Click Refresh to load it; I will not substitute SiftingIO crypto spot.";
     const lastTime=snap.latestCandleTime?new Date(snap.latestCandleTime*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
     return "Yes. I am reading "+symbol+" via Binance Public Vision "+route.providerSymbols.binance+" ("+route.quoteBasis+") on "+activeTf.toUpperCase()+". Status: "+snap.sourceStatus.toUpperCase()+". Latest price: "+formatPrice(snap.latestPrice)+" ("+snap.latestPriceKind.replace(/_/g," ")+"), "+snap.barCount+" closed candles, latest timestamp "+lastTime+". Note: quote basis is USDT spot proxy, not USD spot.";
   }
@@ -1493,11 +1493,11 @@ async function getChartAccessAnswer(symbol){
     supabase.functions.invoke("zentrix-status",{method:"GET"}),
     supabase.from("market_data").select("observed_at,quality_status,is_delayed,close_price,raw_metadata")
       .eq("instrument_symbol",symbol).eq("timeframe",activeTf)
-      .filter("raw_metadata->>provider_name","eq","fastFOREX")
+      .filter("raw_metadata->>provider_name","eq","SiftingIO")
       .order("observed_at",{ascending:false}).limit(1).maybeSingle()
   ]);
   if(statusError||!status)return "I can’t confirm live chart access right now because the feed status could not be verified. I won’t guess from old prices.";
-  const source=(status.providers||[]).find(p=>p.provider==="fastFOREX"&&p.data_category==="price");
+  const source=(status.providers||[]).find(p=>p.provider==="SiftingIO"&&p.data_category==="price");
   const lastSuccess=source?.last_success_at?new Date(source.last_success_at):null;
   const lastCandle=candle?.observed_at?new Date(candle.observed_at):null;
   const ageMs=lastCandle?Date.now()-lastCandle.getTime():Infinity;
@@ -1505,11 +1505,11 @@ async function getChartAccessAnswer(symbol){
   const recentSync=lastSuccess&&Number.isFinite(lastSuccess.getTime())&&Date.now()-lastSuccess.getTime()>=0&&Date.now()-lastSuccess.getTime()<=10*60*1000;
   const fresh=!candleError&&source?.status==="connected"&&source?.terms_verified===true&&recentSync&&lastCandle&&Number.isFinite(ageMs)&&ageMs>=0&&ageMs<=maxAge&&candle.quality_status==="valid"&&!candle.is_delayed;
   const time=d=>d&&!isNaN(d)?d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
-  if(fresh)return "Yes. I can read the latest verified "+symbol+" "+activeTf+" candle, timestamped "+time(lastCandle)+". The feed uses periodic fastFOREX snapshots, not tick-by-tick streaming.";
+  if(fresh)return "Yes. I can read the latest verified "+symbol+" "+activeTf+" candle, timestamped "+time(lastCandle)+". The feed uses periodic SiftingIO snapshots, not tick-by-tick streaming.";
   const reason=source?.terms_verified!==true
     ?"The source terms are not approved for trade decisions in this app's current distribution."
     :String(source?.last_error_summary||"").toLowerCase().includes("credit")||String(source?.last_error_summary||"").toLowerCase().includes("limit")
-    ?"fastFOREX has rate-limited the free API allowance."
+    ?"SiftingIO has rate-limited the free API allowance."
     :"The provider is not currently confirming a healthy live feed.";
   return "Not reliably right now. "+reason+" Last successful provider sync: "+time(lastSuccess)+". Latest stored "+symbol+" "+activeTf+" candle: "+time(lastCandle)+". I can explain chart concepts, but I won’t describe these stored candles as live market conditions.";
 }
@@ -1547,7 +1547,7 @@ async function runAnalysis(prompt){
         const r=resolveProviderRoute(symbol);
         return currentBars.length?buildMarketDataSnapshot({
           symbol,timeframe:activeTf,provider:activeChartProvider,
-          providerSymbol:r?.providerSymbols?.[activeChartProvider==="Binance"?"binance":"fastforex"]||symbol,
+          providerSymbol:r?.providerSymbols?.[activeChartProvider==="Binance"?"binance":"siftingio"]||symbol,
           quoteBasis:r?.quoteBasis||null,
           closedCandles:currentBars,formingCandle:liveCandle
         }):null;
@@ -1650,7 +1650,7 @@ async function runAnalysis(prompt){
            }
          }
          if(!activeFetch?.ok||!activeFetch.closedCandles?.length){
-           wait.querySelector(".message-body").textContent="Binance Public Vision failed for active timeframe "+activeTf+" ("+(activeFetch?.error||"no valid candles")+"). Analysis aborted — ZENTRIX will NOT substitute FastForex crypto spot because quote basis and candle history differ.";
+           wait.querySelector(".message-body").textContent="Binance Public Vision failed for active timeframe "+activeTf+" ("+(activeFetch?.error||"no valid candles")+"). Analysis aborted — ZENTRIX will NOT substitute SiftingIO crypto spot because quote basis and candle history differ.";
            return;
          }
          // Sync active chart series + activeSnapshot with the exact same Binance fetch fed into MTF & AI
@@ -1684,7 +1684,7 @@ async function runAnalysis(prompt){
          data=buildSnapshotAnalysisPayload(activeSnapshot,localMtfAnalysis,tfBars);
          wait.querySelector(".message-body").textContent=failedTfs.length
            ?"Binance snapshot loaded with missing timeframe(s): "+failedTfs.join(", ")+". Running transparent analysis on verified Binance candles only…"
-           :"All seven "+activeRoute.providerSymbols.binance+" timeframes loaded from Binance Public Vision. Zero fastFOREX / Supabase BTC/USD mixed.";
+           :"All seven "+activeRoute.providerSymbols.binance+" timeframes loaded from Binance Public Vision. Zero SiftingIO / Supabase BTC/USD mixed.";
        }else{
          setAnalysisStage("Refreshing all seven timeframes for "+symbol+"…",true);
          wait.querySelector(".message-body").textContent="Checking and refreshing the required timeframe set…";
