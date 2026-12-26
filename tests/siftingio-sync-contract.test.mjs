@@ -8,7 +8,7 @@ const routerSource = readFileSync(new URL("../provider-router.js", import.meta.u
 test("SiftingIO descending history is limited to Forex and commodities", () => {
   assert.match(syncSource, /const descending = spec\.path === "forex" \|\| spec\.path === "commodities";/);
   assert.match(syncSource, /if \(descending\) url\.searchParams\.set\("order", "desc"\);/);
-  assert.doesNotMatch(syncSource, /url\.searchParams\.set\("order", "desc"\);\s*\n\s*const response/);
+  assert.equal((syncSource.match(/set\\("order", "desc"\\)/g) || []).length, 1);
 });
 
 test("SiftingIO ascending-only stock and crypto endpoints request a large recent-window page", () => {
