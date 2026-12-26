@@ -418,7 +418,7 @@ async function connectLiveMarketStream(){
   if(!currentSession||document.visibilityState==="hidden"||liveStreamBlocked)return;
   const symbol=selectedSymbol();
   const route=resolveProviderRoute(symbol);
-  if(route?.browserDirectWs&&route.primaryProvider==="Binance"){
+  if(route?.browserDirectWs&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO"){
     const wsTf=activeTf;
     const wsUrl=buildBinanceKlineStreamUrl(symbol,wsTf);
     const streamKey=symbol+"|"+wsTf;
@@ -965,7 +965,7 @@ async function loadChart(){
   liveChartContext=null;
   if(!chart)initChart();
   if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
-  if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
+  if(route?.browserDirectRest&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO"){
     activeChartProvider="Binance";
     $("chart-symbol").textContent=symbol+" · "+route.providerSymbols.binance;
     $("chart-meta").textContent=tfLabels[tf]+" · Binance Public Spot (loading…)";
@@ -979,6 +979,39 @@ async function loadChart(){
     if(reqGen!==chartLoadGeneration||symbol!==selectedSymbol()||tf!==activeTf)return;
     if(!binRes?.ok){
       const reason=binErr||binRes?.error||"no valid candles returned";
+      // Explicit SiftingIO aggregated USD fallback only after Binance fails.
+      if(route?.fallbackProvider==="SiftingIO"){
+        try{
+          const {data:fallbackData,error:fallbackError}=await supabase.functions.invoke("zentrix-price-sync",{body:{symbol,timeframe:tf,force_provider:"SiftingIO"}});
+          if(!fallbackError&&fallbackData?.ok===true){
+            const {data:fallbackRows,error:fallbackRowsError}=await supabase.from("market_data")
+              .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
+              .eq("instrument_symbol",symbol).eq("timeframe",tf)
+              .filter("raw_metadata->>provider_name","eq","SiftingIO")
+              .order("observed_at",{ascending:false}).limit(1000);
+            if(!fallbackRowsError&&fallbackRows?.length){
+              const validated=validateClosedCandles(fallbackRows,tf);
+              if(validated.bars.length){
+                activeChartProvider="SiftingIO";
+                activeSnapshot=buildMarketDataSnapshot({symbol,timeframe:tf,provider:"SiftingIO",providerSymbol:route.providerSymbols.siftingio,quoteBasis:"aggregated USD crypto reference (SiftingIO fallback)",closedCandles:validated.bars,rejectedCount:validated.rejected.length,duplicatesRemoved:validated.duplicatesRemoved});
+                const fallbackSeries=activeSnapshot.chartCandles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
+                candleSeries.setData(fallbackSeries);barTimes=fallbackSeries.map(b=>b.time);currentBars=activeSnapshot.closedCandles;
+                liveCandle=null;mtfBarsCache[symbol+":"+tf]=currentBars.slice(-180);runLocalAnalysisForActiveChart(false);
+                chartHasData=true;liveChartContext=symbol+"|"+tf;chart.timeScale().fitContent();
+                $("chart-symbol").textContent=symbol+" · "+route.providerSymbols.siftingio;
+                $("chart-price").textContent=Number(activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
+                $("chart-time").textContent="SIFTINGIO AGGREGATED FALLBACK · "+new Date((activeSnapshot.latestCandleTime+(tfSeconds[tf]||60))*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
+                $("chart-meta").textContent=tfLabels[tf]+" · SiftingIO aggregated USD fallback · "+activeSnapshot.barCount+" closed candles";
+                $("feed-pill").textContent="SIFTINGIO · CRYPTO FALLBACK";$("feed-pill").className="pill warn";
+                $("feed-label").textContent="BINANCE UNAVAILABLE · SIFTINGIO FALLBACK";
+                $("feed-detail").textContent="Binance could not provide this market. Showing explicitly labelled SiftingIO aggregated USD reference data; this is not Binance venue pricing.";
+                $("chart-empty").style.display="none";updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();updateAIContextPill();connectLiveMarketStream();
+                return;
+              }
+            }
+          }
+        }catch(fallbackError){console.warn("SiftingIO crypto fallback unavailable",fallbackError);}
+      }
       candleSeries.setData([]);barTimes=[];currentBars=[];liveCandle=null;activeSnapshot=null;localMtfAnalysis=null;updateMtfMatrixUI(null);
       const line=$("candle-clock-line");if(line)line.style.display="none";if($("candle-clock-price"))$("candle-clock-price").textContent="—";
       chartHasData=false;liveChartContext=symbol+"|"+tf;$("chart-price").textContent="—";$("chart-time").textContent="BINANCE UNAVAILABLE";
@@ -1083,7 +1116,7 @@ async function loadChart(){
 async function syncMarket(symbol,reason="manual",timeframe=null){
   if(!currentSession)return;
   const route=resolveProviderRoute(symbol);
-  if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
+  if(route?.browserDirectRest&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO"){
     // Never call SiftingIO zentrix-price-sync for Binance-routed crypto.
     if(reason!=="analysis"){
       await loadChart();
@@ -1117,6 +1150,7 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
   syncInFlight=(async()=>{
     try{
       const requestBody=Array.isArray(timeframe)?{symbol,timeframes:timeframe}:timeframe?{symbol,timeframe}:{symbol};
+      if(route?.assetClass==="crypto"&&activeChartProvider==="SiftingIO")requestBody.force_provider="SiftingIO";
       const {data,error}=await supabase.functions.invoke("zentrix-price-sync",{body:requestBody});
       if(error)throw new Error(error.message||"Market-data request failed");
       if(!data||data.error||data.ok!==true)throw new Error(data?.detail||data?.error||data?.note||"SiftingIO did not confirm a successful sync");
@@ -1244,7 +1278,7 @@ const AUTO_SYNC_MS=6*60*1000;
 setInterval(()=>{
   if(!currentSession||document.visibilityState!=="visible")return;
   const route=resolveProviderRoute(selectedSymbol());
-  if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
+  if(route?.browserDirectRest&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO"){
     if(!liveMarketSocket||liveMarketSocket.readyState!==WebSocket.OPEN)connectLiveMarketStream();
     return;
   }
@@ -1258,7 +1292,7 @@ document.addEventListener("visibilitychange",()=>{
   if(Date.now()-lastSyncAt>=AUTO_SYNC_MS)syncMarket(selectedSymbol(),"auto",activeTf);
   else loadChart();
 });
-$("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;liveCandle=null;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));loadUserDrawings();chartHasData=false;loadChart().then(()=>{const route=resolveProviderRoute(selectedSymbol());if(route?.browserDirectRest&&route.primaryProvider==="Binance"){connectLiveMarketStream();return;}return syncMarket(selectedSymbol(),"timeframe-change",activeTf);}).then(()=>scheduleChatSave());});
+$("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;liveCandle=null;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));loadUserDrawings();chartHasData=false;loadChart().then(()=>{const route=resolveProviderRoute(selectedSymbol());if(route?.browserDirectRest&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO"){connectLiveMarketStream();return;}return syncMarket(selectedSymbol(),"timeframe-change",activeTf);}).then(()=>scheduleChatSave());});
 
 function currentTimeframeDrawings(){
  const sym=selectedSymbol();
@@ -1483,7 +1517,7 @@ function isLiveChartQuestion(prompt){
 }
 async function getChartAccessAnswer(symbol){
   const route=resolveProviderRoute(symbol);
-  if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
+  if(route?.browserDirectRest&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO"){
     const snap=activeSnapshot?.symbol===symbol&&activeSnapshot?.timeframe===activeTf?activeSnapshot:null;
     if(!snap?.barCount)return "Binance Public Vision data for "+route.providerSymbols.binance+" ("+activeTf+") is not loaded yet. Click Refresh to load it; I will not substitute SiftingIO crypto spot.";
     const lastTime=snap.latestCandleTime?new Date(snap.latestCandleTime*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
@@ -1618,7 +1652,7 @@ async function runAnalysis(prompt){
       return;
     }
     const activeRoute=resolveProviderRoute(symbol);
-    const useDirectBinance=Boolean(marketMode&&activeRoute?.browserDirectRest&&activeRoute.primaryProvider==="Binance");
+    const useDirectBinance=Boolean(marketMode&&activeRoute?.browserDirectRest&&activeRoute.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO");
     let data=null;
     if(marketMode){
        aiStructureDrawings=[];
