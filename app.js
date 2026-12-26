@@ -965,7 +965,7 @@ async function loadChart(){
   liveChartContext=null;
   if(!chart)initChart();
   if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
-  if(route?.browserDirectRest&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO"){
+  if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
     activeChartProvider="Binance";
     $("chart-symbol").textContent=symbol+" · "+route.providerSymbols.binance;
     $("chart-meta").textContent=tfLabels[tf]+" · Binance Public Spot (loading…)";
@@ -1186,7 +1186,7 @@ async function loadLatestAnalysis(symbol=selectedSymbol()){
 function restoreLiveStreamStatus(){
  if(!liveMarketSocket||liveMarketSocket.readyState!==WebSocket.OPEN||!liveStreamConnectedAtMs)return false;
  const route=resolveProviderRoute(selectedSymbol());
- const isBinance=activeChartProvider==="Binance"||(route?.browserDirectWs&&route.primaryProvider==="Binance");
+ const isBinance=activeChartProvider==="Binance"||(route?.browserDirectWs&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO");
  const age=liveLastTickAt?Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000)):null;
  if(isBinance){
   const binSym=route?.providerSymbols?.binance||selectedSymbol();
@@ -1218,7 +1218,7 @@ function restoreLiveStreamStatus(){
 }
 async function loadFeedStatus(){
   const route=resolveProviderRoute(selectedSymbol());
-  if(activeChartProvider==="Binance"||(route?.browserDirectRest&&route.primaryProvider==="Binance")){
+  if(activeChartProvider==="Binance"||(route?.browserDirectRest&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO")){
     if(restoreLiveStreamStatus())return;
     const snap=activeSnapshot?.symbol===selectedSymbol()&&activeSnapshot?.timeframe===activeTf?activeSnapshot:null;
     const ok=Boolean(snap?.barCount);
