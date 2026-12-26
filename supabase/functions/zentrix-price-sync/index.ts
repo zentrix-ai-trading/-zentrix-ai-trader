@@ -8,7 +8,7 @@ const cors = {
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json","Cache-Control":"no-store"}});
 const FX=new Set(["EURUSD","GBPUSD","USDJPY","USDCHF","USDCAD","AUDUSD","NZDUSD","EURJPY","GBPJPY","EURGBP","EURCHF","EURCAD","EURAUD","EURNZD","GBPCHF","GBPCAD","GBPAUD","GBPNZD","AUDJPY","AUDCAD","AUDCHF","AUDNZD","NZDJPY","NZDCAD","NZDCHF","CADJPY","CADCHF","CHFJPY"]);
 const METALS=new Set(["XAUUSD","XAGUSD"]);
-const STOCKS=new Set(["QQQ","SPY","DIA"]);
+const STOCKS=new Set(["QQQ","SPY","DIA","AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","AMD"]);
 const CRYPTO=new Set(["BTCUSD","ETHUSD"]);
 const FRAMES=[
  {timeframe:"1m",interval:"1m",ms:60000,days:3,limit:1000},
@@ -26,18 +26,29 @@ function productFor(symbol:string){
  if(FX.has(symbol))return "forex";
  return null;
 }
-function aggregate4h(rows:any[],now:number){
- const groups=new Map<number,any[]>();
+function aggregate4h(rows:any[],now:number,venue:string){
+ const groups=new Map<string,any[]>();
+ const nyDate=(t:number)=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(t));
  for(const r of rows){
-  const t=Number(r.t),bucket=Math.floor(t/14400000)*14400000;
-  if(!Number.isFinite(t)||bucket+14400000>now)continue;
-  const a=groups.get(bucket)||[];a.push(r);groups.set(bucket,a);
+  const t=Number(r.t);
+  if(!Number.isFinite(t)||t+3600000>now)continue;
+  const key=venue==="stocks"?nyDate(t):String(Math.floor(t/14400000)*14400000);
+  const a=groups.get(key)||[];a.push(r);groups.set(key,a);
  }
  const out=[];
- for(const [bucket,a] of groups){
+ for(const [key,a] of groups){
   a.sort((x,y)=>Number(x.t)-Number(y.t));
-  if(a.length!==4||a.some((r,i)=>Number(r.t)!==bucket+i*3600000))continue;
-  out.push({t:bucket,o:Number(a[0].o),h:Math.max(...a.map(x=>Number(x.h))),l:Math.min(...a.map(x=>Number(x.l))),c:Number(a[3].c),v:a.reduce((s,x)=>s+(Number(x.v)||0),0)});
+  if(venue==="stocks"){
+   for(let i=0;i+3<a.length;i+=4){
+    const chunk=a.slice(i,i+4),start=Number(chunk[0].t);
+    if(chunk.some((r,j)=>j>0&&Number(r.t)!==Number(chunk[j-1].t)+3600000))continue;
+    out.push({t:start,o:Number(chunk[0].o),h:Math.max(...chunk.map(x=>Number(x.h))),l:Math.min(...chunk.map(x=>Number(x.l))),c:Number(chunk[3].c),v:chunk.reduce((s,x)=>s+(Number(x.v)||0),0)});
+   }
+  }else{
+   const bucket=Number(key);
+   if(a.length!==4||a.some((r,i)=>Number(r.t)!==bucket+i*3600000))continue;
+   out.push({t:bucket,o:Number(a[0].o),h:Math.max(...a.map(x=>Number(x.h))),l:Math.min(...a.map(x=>Number(x.l))),c:Number(a[3].c),v:a.reduce((s,x)=>s+(Number(x.v)||0),0)});
+  }
  }
  return out.sort((a,b)=>a.t-b.t);
 }
@@ -102,12 +113,9 @@ Deno.serve(async(req:Request)=>{
   const stored:Record<string,number>={};
   const now=Date.now();
   for(const frame of selected){
-   if(venue==="stocks"&&frame.timeframe==="4h"){
-    stored["4h"]=0;continue;
-   }
-   const fetchFrame=frame.timeframe==="4h"?FRAMES.find(f=>f.timeframe==="1h")!:frame;
+    const fetchFrame=frame.timeframe==="4h"?FRAMES.find(f=>f.timeframe==="1h")!:frame;
    let rows=await fetchBars(apiKey,venue,symbol,fetchFrame);
-   if(frame.timeframe==="4h")rows=aggregate4h(rows,now);
+   if(frame.timeframe==="4h")rows=aggregate4h(rows,now,venue);
    if(!rows.length)throw new Error(`SiftingIO returned no complete ${frame.timeframe} candles for ${symbol}; no synthetic candles were written.`);
    const dbRows=rows.map((r:any)=>({
     instrument_symbol:symbol,source_id:source.id,timeframe:frame.timeframe,
