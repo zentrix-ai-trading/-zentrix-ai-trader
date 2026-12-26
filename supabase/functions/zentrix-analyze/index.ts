@@ -509,8 +509,9 @@ Deno.serve(async (req: Request) => {
     const openRouterConfigured = body?.skip_ai !== true && Boolean(Deno.env.get("OPENROUTER_API_KEY"));
 
 
-    // SiftingIO is the single configured reference source for FX, commodities and US equities.
-    // Crypto analysis is built client-side from Binance; never substitute aggregated crypto here.
+    // SiftingIO is the configured multi-asset reference source for FX,
+    // commodities, US equities and explicit aggregated-crypto fallback.
+    // Binance crypto analysis uses the separate verified snapshot path above.
     const siftingPriceSource = await admin.from("data_sources")
       .select("id,provider,status,terms_verified,last_success_at")
       .eq("provider", "SiftingIO").eq("data_category", "price").maybeSingle();
