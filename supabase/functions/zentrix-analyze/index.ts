@@ -509,13 +509,14 @@ Deno.serve(async (req: Request) => {
     const openRouterConfigured = body?.skip_ai !== true && Boolean(Deno.env.get("OPENROUTER_API_KEY"));
 
 
-    // FastFOREX is the single configured FX/metals market-data source.
-    // Do not silently fall back to any legacy market-data provider.
-    const fastForexPriceSource = await admin.from("data_sources")
+    // SiftingIO is the configured multi-asset reference source for FX,
+    // commodities, US equities and explicit aggregated-crypto fallback.
+    // Binance crypto analysis uses the separate verified snapshot path above.
+    const siftingPriceSource = await admin.from("data_sources")
       .select("id,provider,status,terms_verified,last_success_at")
-      .eq("provider", "fastFOREX").eq("data_category", "price").maybeSingle();
-    if (fastForexPriceSource.error) throw new Error(fastForexPriceSource.error.message);
-    const sourceRecord = fastForexPriceSource.data;
+      .eq("provider", "SiftingIO").eq("data_category", "price").maybeSingle();
+    if (siftingPriceSource.error) throw new Error(siftingPriceSource.error.message);
+    const sourceRecord = siftingPriceSource.data;
     const sourceId = sourceRecord?.id ?? "00000000-0000-0000-0000-000000000000";
     const candleQuery = (timeframe: string, limit: number) => admin.from("market_data")
       .select("observed_at,open_price,high_price,low_price,close_price,quality_status,is_delayed,raw_metadata")
@@ -573,8 +574,11 @@ Deno.serve(async (req: Request) => {
       m30.length >= 30 && h1.length >= 30 && h4.length >= 20 && d1.length >= 20;
     const sourceLastSuccess = sourceRecord?.last_success_at ? Date.parse(sourceRecord.last_success_at) : NaN;
     const sourceAgeMs = Number.isFinite(sourceLastSuccess) ? now - sourceLastSuccess : Infinity;
+    // Per-timeframe candle freshness is validated independently above. The
+    // source heartbeat may be old when valid candles are served from cache, so
+    // it must not override the actual candle timestamps.
     const sourceFresh = Boolean(sourceRecord && sourceRecord.status === "connected" &&
-      sourceAgeMs >= 0 && sourceAgeMs <= 10 * 60_000);
+      Object.values(freshness).every(Boolean));
     const sourceTrusted = sourceFresh && sourceRecord?.terms_verified === true;
     const sourceValidation = {
       provider: sourceRecord?.provider ?? "unknown",

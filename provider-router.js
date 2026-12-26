@@ -1,276 +1,85 @@
 /**
- * ZENTRIX AI Trading — Asset-Class Market-Data Provider Router
- *
- * Routes each instrument to its most reliable, legitimate, verified source:
- *   - Crypto spot (BTCUSD, ETHUSD): Binance Public Spot Market Data
- *     (`data-api.binance.vision`, CORS-enabled, zero API key, exchange volume,
- *     all 7 timeframes + live WebSocket klines). OKX (`www.okx.com`) supported
- *     as server-side secondary adapter.
- *   - Forex & Spot Metals (XAUUSD, XAGUSD, 28 FX pairs): fastFOREX reference feed. Tokenized crypto gold
- *     (PAXGUSDT / XAUTUSDT) is NEVER silently substituted for spot XAUUSD.
- *   - US ETF proxies (QQQ, SPY, DIA): unsupported; fastFOREX has no equity OHLC feed.
- *
- * Guarantees:
- *   - Zero API keys in frontend code
- *   - Zero silent mixing of different providers' candles
- *   - Explicit closed vs forming candle separation on every adapter
+ * ZENTRIX provider router.
+ * Binance is the primary direct feed for BTC/ETH spot. SiftingIO is the
+ * server-side reference feed for FX, commodities, US equities and crypto fallback.
+ * No provider credentials are shipped to the browser.
  */
-
 export const BINANCE_VISION_REST = "https://data-api.binance.vision/api/v3";
 export const BINANCE_VISION_WS = "wss://data-stream.binance.vision/ws";
-export const OKX_PUBLIC_REST = "https://www.okx.com/api/v5/market";
-
-/**
- * Explicit runtime wiring status of every adapter in this module.
- * Prevents documentation or UI from claiming an adapter is live when it is not.
- */
 export const PROVIDER_ADAPTER_STATUS = Object.freeze({
-  binance_vision: Object.freeze({
-    live: true,
-    role: "primary_crypto_browser_rest_and_ws",
-    assetClasses: ["crypto"],
-    corsBrowserDirect: true,
-    requiresApiKey: false,
-    quoteBasis: "USDT spot proxy",
-  }),
-  okx_public: Object.freeze({
-    live: false,
-    role: "unused_normalizer_adapter",
-    assetClasses: ["crypto"],
-    corsBrowserDirect: false,
-    requiresApiKey: false,
-    note: "normalizeOkxCandles() is implemented and unit-tested, but NOT wired into any live fetch path.",
-  }),
+  binance: { live: true, role: "primary_crypto", requiresApiKey: false },
+  siftingio: { live: true, role: "multi_asset_reference_and_crypto_fallback", requiresApiKey: true },
 });
-
-export const BINANCE_TIMEFRAME_MAP = {
-  "1m": "1m",
-  "5m": "5m",
-  "15m": "15m",
-  "30m": "30m",
-  "1h": "1h",
-  "4h": "4h",
-  "1d": "1d",
-};
-
-export const OKX_TIMEFRAME_MAP = {
-  "1m": "1m",
-  "5m": "5m",
-  "15m": "15m",
-  "30m": "30m",
-  "1h": "1H",
-  "4h": "4H",
-  "1d": "1Dutc",
-};
-
-export const TIMEFRAME_MS = {
-  "1m": 60_000,
-  "5m": 300_000,
-  "15m": 900_000,
-  "30m": 1_800_000,
-  "1h": 3_600_000,
-  "4h": 14_400_000,
-  "1d": 86_400_000,
-};
-
-const CRYPTO_MAPPINGS = {
-  BTCUSD: {
-    assetClass: "crypto",
-    primaryProvider: "Binance",
-    binanceSymbol: "BTCUSDT",
-    okxSymbol: "BTC-USDT",
-    note: "Binance public spot BTCUSDT (USDT-quoted; may differ slightly from USD spot).",
-  },
-  ETHUSD: {
-    assetClass: "crypto",
-    primaryProvider: "Binance",
-    binanceSymbol: "ETHUSDT",
-    okxSymbol: "ETH-USDT",
-    note: "Binance public spot ETHUSDT (USDT-quoted; may differ slightly from USD spot).",
-  },
-};
-
-const METALS = new Set(["XAUUSD", "XAGUSD"]);
-
-/**
- * Resolve exact provider routing metadata for any supported internal symbol.
- */
-export function resolveProviderRoute(internalSymbol) {
-  const sym = String(internalSymbol || "").trim().toUpperCase();
-  if (!sym) return null;
-
-  if (CRYPTO_MAPPINGS[sym]) {
-    const m = CRYPTO_MAPPINGS[sym];
-    return {
-      symbol: sym,
-      assetClass: m.assetClass,
-      primaryProvider: m.primaryProvider,
-      browserDirectRest: true,
-      browserDirectWs: true,
-      volumeSupported: true,
-      providerSymbols: {
-        binance: m.binanceSymbol,
-        okx: m.okxSymbol,
-      },
-      quoteBasis: "USDT spot proxy",
-      note: m.note,
-    };
-  }
-
-  if (/^[A-Z]{6}$/.test(sym)) {
-    const assetClass = METALS.has(sym) ? "metal" : "forex";
-    return {
-      symbol: sym,
-      assetClass,
-      primaryProvider: "fastFOREX",
-      browserDirectRest: false,
-      browserDirectWs: false,
-      volumeSupported: false,
-      providerSymbols: {
-        oanda: `${sym.slice(0, 3)}_${sym.slice(3)}`,
-        fastforex: sym,
-      },
-      quoteBasis: "spot FX/metal reference",
-      note: assetClass === "metal"
-        ? "Spot metal via backend fastFOREX reference data. Crypto gold tokens (PAXG/XAUT) are never silently substituted."
-        : "Spot forex via backend fastFOREX reference data.",
-    };
-  }
-
+export const BINANCE_TIMEFRAME_MAP = Object.freeze({
+  "1m":"1m","5m":"5m","15m":"15m","30m":"30m","1h":"1h","4h":"4h","1d":"1d"
+});
+export const TIMEFRAME_MS = Object.freeze({
+  "1m":60000,"5m":300000,"15m":900000,"30m":1800000,"1h":3600000,"4h":14400000,"1d":86400000
+});
+const CRYPTO = Object.freeze({
+  BTCUSD:{binance:"BTCUSDT",siftingio:"BTCUSD"},
+  ETHUSD:{binance:"ETHUSDT",siftingio:"ETHUSD"}
+});
+const METALS = new Set(["XAUUSD","XAGUSD"]);
+const FX = new Set(["EURUSD","GBPUSD","USDJPY","USDCHF","USDCAD","AUDUSD","NZDUSD","EURJPY","GBPJPY","EURGBP","EURCHF","EURCAD","EURAUD","EURNZD","GBPCHF","GBPCAD","GBPAUD","GBPNZD","AUDJPY","AUDCAD","AUDCHF","AUDNZD","NZDJPY","NZDCAD","NZDCHF","CADJPY","CADCHF","CHFJPY"]);
+const STOCKS = new Set(["QQQ","SPY","DIA","AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","AMD"]);
+export function resolveProviderRoute(input) {
+  const symbol=String(input||"").trim().toUpperCase();
+  if(CRYPTO[symbol]) return {
+    symbol,assetClass:"crypto",primaryProvider:"Binance",fallbackProvider:"SiftingIO",
+    browserDirectRest:true,browserDirectWs:true,volumeSupported:true,
+    providerSymbols:{binance:CRYPTO[symbol].binance,siftingio:CRYPTO[symbol].siftingio},
+    quoteBasis:"USDT spot proxy",
+    note:"Binance USDT spot is primary. SiftingIO aggregated USD reference is used only as an explicitly labelled fallback."
+  };
+  if(METALS.has(symbol)) return {
+    symbol,assetClass:"commodities",primaryProvider:"SiftingIO",browserDirectRest:false,browserDirectWs:false,
+    volumeSupported:false,providerSymbols:{siftingio:symbol},quoteBasis:"aggregated USD commodity reference",
+    note:"SiftingIO aggregated spot commodity reference; not a broker execution quote."
+  };
+  if(FX.has(symbol)) return {
+    symbol,assetClass:"forex",primaryProvider:"SiftingIO",browserDirectRest:false,browserDirectWs:false,
+    volumeSupported:false,providerSymbols:{siftingio:symbol},quoteBasis:"aggregated FX reference",
+    note:"SiftingIO aggregated forex reference; price basis may differ across liquidity sources."
+  };
+  if(STOCKS.has(symbol)) return {
+    symbol,assetClass:"stocks",primaryProvider:"SiftingIO",browserDirectRest:false,browserDirectWs:false,
+    volumeSupported:true,providerSymbols:{siftingio:symbol},quoteBasis:"US listed ETF reference",
+    note:"SiftingIO US equities reference bars; regular US market sessions only."
+  };
   return null;
 }
-
-/**
- * Normalize Binance /api/v3/klines response strictly into
- * { closedCandles, formingCandle, rejected }.
- * Binance kline format: [openTimeMs, open, high, low, close, volume, closeTimeMs, ...]
- */
-export function normalizeBinanceKlines(rawKlines, timeframe = "1m", nowMs = Date.now()) {
-  const closedCandles = [];
-  let formingCandle = null;
-  let rejected = 0;
-  if (!Array.isArray(rawKlines)) return { closedCandles, formingCandle, rejected: 1 };
-
-  const stepMs = TIMEFRAME_MS[timeframe] ?? 60_000;
-  for (const k of rawKlines) {
-    if (!Array.isArray(k) || k.length < 7) { rejected++; continue; }
-    const openMs = Number(k[0]);
-    const o = Number(k[1]);
-    const h = Number(k[2]);
-    const l = Number(k[3]);
-    const c = Number(k[4]);
-    const vol = Number(k[5]);
-    const closeMs = Number(k[6]);
-    if (![openMs, o, h, l, c].every(Number.isFinite) || o <= 0 || h < Math.max(o, c, l) || l > Math.min(o, c, h)) {
-      rejected++;
-      continue;
-    }
-    const isClosed = Number.isFinite(closeMs) ? closeMs <= nowMs : (openMs + stepMs) <= nowMs;
-    const bar = {
-      time: Math.floor(openMs / 1000),
-      open: o,
-      high: h,
-      low: l,
-      close: c,
-      volume: Number.isFinite(vol) ? vol : null,
-      closed: isClosed,
-      observedAt: new Date(Number.isFinite(closeMs) ? closeMs : openMs + stepMs).toISOString(),
-    };
-    if (isClosed) closedCandles.push(bar);
-    else formingCandle = { ...bar, partial: true };
-  }
-
-  closedCandles.sort((a, b) => a.time - b.time);
-  const deduped = [];
-  for (const b of closedCandles) {
-    if (!deduped.length || deduped[deduped.length - 1].time !== b.time) deduped.push(b);
-    else deduped[deduped.length - 1] = b;
-  }
-  return { closedCandles: deduped, formingCandle, rejected };
+export function siftingIoProductForSymbol(input) {
+  const route=resolveProviderRoute(input);
+  return ({crypto:"cex",forex:"fx",commodities:"com",stocks:"us"})[route?.assetClass]||null;
 }
-
-/**
- * Normalize OKX /api/v5/market/candles response strictly into
- * { closedCandles, formingCandle, rejected }.
- * OKX candle format: [tsMs, o, h, l, c, vol, volCcy, volCcyQuote, confirm]
- * where confirm === "1" means closed, "0" means still forming.
- */
-export function normalizeOkxCandles(payload, timeframe = "1m") {
-  const rows = Array.isArray(payload?.data) ? payload.data : Array.isArray(payload) ? payload : null;
-  if (!rows) return { closedCandles: [], formingCandle: null, rejected: 1 };
-
-  const stepMs = TIMEFRAME_MS[timeframe] ?? 60_000;
-  const closedCandles = [];
-  let formingCandle = null;
-  let rejected = 0;
-
-  for (const r of rows) {
-    if (!Array.isArray(r) || r.length < 6) { rejected++; continue; }
-    const openMs = Number(r[0]);
-    const o = Number(r[1]);
-    const h = Number(r[2]);
-    const l = Number(r[3]);
-    const c = Number(r[4]);
-    const vol = Number(r[5]);
-    const isClosed = String(r[8] ?? "") === "1";
-    if (![openMs, o, h, l, c].every(Number.isFinite) || o <= 0 || h < Math.max(o, c, l) || l > Math.min(o, c, h)) {
-      rejected++;
-      continue;
-    }
-    const bar = {
-      time: Math.floor(openMs / 1000),
-      open: o,
-      high: h,
-      low: l,
-      close: c,
-      volume: Number.isFinite(vol) ? vol : null,
-      closed: isClosed,
-      observedAt: new Date(openMs + stepMs).toISOString(),
-    };
-    if (isClosed) closedCandles.push(bar);
-    else formingCandle = { ...bar, partial: true };
+export function normalizeBinanceKlines(raw,timeframe="1m",nowMs=Date.now()) {
+  const closedCandles=[];let formingCandle=null;let rejected=0;
+  if(!Array.isArray(raw))return {closedCandles,formingCandle,rejected:1};
+  const step=TIMEFRAME_MS[timeframe]||60000;
+  for(const k of raw){
+    if(!Array.isArray(k)||k.length<7){rejected++;continue;}
+    const openMs=Number(k[0]),o=Number(k[1]),h=Number(k[2]),l=Number(k[3]),c=Number(k[4]),volume=Number(k[5]),closeMs=Number(k[6]);
+    if(![openMs,o,h,l,c].every(Number.isFinite)||o<=0||h<Math.max(o,c,l)||l>Math.min(o,c,h)){rejected++;continue;}
+    const closed=Number.isFinite(closeMs)?closeMs<=nowMs:openMs+step<=nowMs;
+    const bar={time:Math.floor(openMs/1000),open:o,high:h,low:l,close:c,volume:Number.isFinite(volume)?volume:null,closed,observedAt:new Date(Number.isFinite(closeMs)?closeMs:openMs+step).toISOString()};
+    if(closed)closedCandles.push(bar);else formingCandle={...bar,partial:true};
   }
-
-  closedCandles.sort((a, b) => a.time - b.time);
-  return { closedCandles, formingCandle, rejected };
+  closedCandles.sort((a,b)=>a.time-b.time);
+  const byTime=new Map(closedCandles.map(x=>[x.time,x]));
+  return {closedCandles:[...byTime.values()],formingCandle,rejected};
 }
-
-/**
- * Fetch crypto historical + forming candles directly from Binance public Vision API
- * (CORS-enabled, zero API key required).
- */
-export async function fetchBinanceCandles(internalSymbol, timeframe = "15m", limit = 300) {
-  const route = resolveProviderRoute(internalSymbol);
-  const binSym = route?.providerSymbols?.binance;
-  const interval = BINANCE_TIMEFRAME_MAP[timeframe];
-  if (!binSym || !interval) {
-    return { ok: false, provider: "Binance", error: `Binance public spot does not support ${internalSymbol} ${timeframe}.` };
-  }
-  const safeLimit = Math.max(20, Math.min(1000, Number(limit) || 300));
-  const url = `${BINANCE_VISION_REST}/klines?symbol=${encodeURIComponent(binSym)}&interval=${encodeURIComponent(interval)}&limit=${safeLimit}`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-  if (!res.ok) {
-    return { ok: false, provider: "Binance", error: `Binance HTTP ${res.status}` };
-  }
-  const raw = await res.json();
-  const normalized = normalizeBinanceKlines(raw, timeframe);
-  return {
-    ok: normalized.closedCandles.length > 0,
-    provider: "Binance",
-    providerSymbol: binSym,
-    quoteBasis: route.quoteBasis,
-    note: route.note,
-    ...normalized,
-  };
+export async function fetchBinanceCandles(internalSymbol,timeframe="15m",limit=300) {
+  const route=resolveProviderRoute(internalSymbol),symbol=route?.providerSymbols?.binance,interval=BINANCE_TIMEFRAME_MAP[timeframe];
+  if(!symbol||!interval)return {ok:false,provider:"Binance",error:"Unsupported Binance symbol or timeframe."};
+  const safeLimit=Math.max(20,Math.min(1000,Number(limit)||300));
+  const url=`${BINANCE_VISION_REST}/klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${safeLimit}`;
+  const response=await fetch(url,{signal:AbortSignal.timeout(10000)});
+  if(!response.ok)return {ok:false,provider:"Binance",error:`Binance HTTP ${response.status}`};
+  const normalized=normalizeBinanceKlines(await response.json(),timeframe);
+  return {ok:normalized.closedCandles.length>0,provider:"Binance",providerSymbol:symbol,quoteBasis:route.quoteBasis,note:route.note,...normalized};
 }
-
-/**
- * Build public Binance Vision WebSocket URL for real-time crypto klines.
- */
-export function buildBinanceKlineStreamUrl(internalSymbol, timeframe = "1m") {
-  const route = resolveProviderRoute(internalSymbol);
-  const binSym = route?.providerSymbols?.binance;
-  const interval = BINANCE_TIMEFRAME_MAP[timeframe];
-  if (!binSym || !interval) return null;
-  return `${BINANCE_VISION_WS}/${binSym.toLowerCase()}@kline_${interval}`;
+export function buildBinanceKlineStreamUrl(internalSymbol,timeframe="1m") {
+  const route=resolveProviderRoute(internalSymbol),symbol=route?.providerSymbols?.binance,interval=BINANCE_TIMEFRAME_MAP[timeframe];
+  return symbol&&interval?`${BINANCE_VISION_WS}/${symbol.toLowerCase()}@kline_${interval}`:null;
 }
