@@ -29,7 +29,7 @@ export function resolveProviderRoute(input) {
     symbol,assetClass:"crypto",primaryProvider:"Binance",fallbackProvider:"SiftingIO",
     browserDirectRest:true,browserDirectWs:true,volumeSupported:true,
     providerSymbols:{binance:CRYPTO[symbol].binance,siftingio:CRYPTO[symbol].siftingio},
-    quoteBasis:"Binance USDT spot primary; SiftingIO aggregated USD fallback",
+    quoteBasis:"USDT spot proxy",
     note:"Binance USDT spot is primary. SiftingIO aggregated USD reference is used only as an explicitly labelled fallback."
   };
   if(METALS.has(symbol)) return {
