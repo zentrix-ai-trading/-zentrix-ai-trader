@@ -59,7 +59,7 @@ test("single Binance MarketDataSnapshot propagates identically across chart, MTF
   // REST forming candle must not falsely claim live_tick
   assert.equal(snapshot.latestPriceKind, "forming_candle_close");
   assert.equal(snapshot.providerSymbol, "BTCUSDT");
-  assert.equal(snapshot.quoteBasis, "USDT spot proxy");
+  assert.equal(snapshot.quoteBasis, "Binance USDT spot primary; SiftingIO aggregated USD fallback");
   assert.equal(snapshot.closedCandles.length, 64);
   assert.equal(snapshot.chartCandles.length, 65);
 
@@ -70,7 +70,7 @@ test("single Binance MarketDataSnapshot propagates identically across chart, MTF
 
   assert.equal(payload.provider, "Binance");
   assert.equal(payload.provider_symbol, "BTCUSDT");
-  assert.equal(payload.quote_basis, "USDT spot proxy");
+  assert.equal(payload.quote_basis, "Binance USDT spot primary; SiftingIO aggregated USD fallback");
   assert.equal(payload.snapshot_id, snapshot.snapshotId);
   assert.equal(payload.analysis.timeframes["15m"].lastClose, snapshot.lastClosedCandle.close);
   assert.equal(payload.analysis.ohlc_candles["15m"].at(-1)[4], snapshot.lastClosedCandle.close);
@@ -89,7 +89,7 @@ test("single Binance MarketDataSnapshot propagates identically across chart, MTF
   assert.equal(aiCtx.snapshot_id, snapshot.snapshotId);
   assert.equal(aiCtx.chart.price_source, "Binance");
   assert.equal(aiCtx.chart.provider_symbol, "BTCUSDT");
-  assert.equal(aiCtx.chart.quote_basis, "USDT spot proxy");
+  assert.equal(aiCtx.chart.quote_basis, "Binance USDT spot primary; SiftingIO aggregated USD fallback");
   assert.equal(aiCtx.chart.last_displayed_price, snapshot.latestPrice);
   assert.equal(aiCtx.recent_closed_candles_ohlc.at(-1)[4], snapshot.lastClosedCandle.close);
   assert.equal(aiCtx.consistency_check.consistent, true);
@@ -107,7 +107,7 @@ test("single Binance MarketDataSnapshot propagates identically across chart, MTF
   assert.equal(drawRes.ok, true);
   assert.equal(saved[0].provider, "Binance");
   assert.equal(saved[0].providerSymbol, "BTCUSDT");
-  assert.equal(saved[0].quoteBasis, "USDT spot proxy");
+  assert.equal(saved[0].quoteBasis, "Binance USDT spot primary; SiftingIO aggregated USD fallback");
   assert.equal(saved[0].snapshotId, snapshot.snapshotId);
   assert.match(drawRes.message, /BTCUSDT/);
   assert.match(drawRes.message, /USDT spot proxy/);
@@ -143,7 +143,7 @@ test("assertDataConsistency rejects Binance-vs-SiftingIO, BTCUSDT-vs-BTC/USD, qu
     timeframe: "15m",
     provider: "Binance",
     providerSymbol: "BTCUSDT",
-    quoteBasis: "USDT spot proxy",
+    quoteBasis: "Binance USDT spot primary; SiftingIO aggregated USD fallback",
     closedCandles: closed,
   });
 
