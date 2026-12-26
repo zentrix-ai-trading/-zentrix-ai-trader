@@ -8,6 +8,8 @@
  *   - missing / stale timeframes vs aligned multi-timeframe hierarchy
  */
 
+import { resolveStrategyProfile, buildOptionalDataStatus } from "./strategy-config.js";
+
 export const TIMEFRAME_ORDER = ["1d", "4h", "1h", "30m", "15m", "5m", "1m"];
 
 export const TIMEFRAME_SECONDS = {
@@ -63,23 +65,25 @@ export function formatPrice(price, hint = price) {
 }
 
 /**
- * Normalize & strictly validate OHLC bars.
- * Accepts objects { time, open, high, low, close } or tuples [time, open, high, low, close].
- * Time is normalized to unix seconds.
+ * Normalize & strictly validate OHLC(+optional volume) bars.
+ * Accepts objects { time, open, high, low, close, volume? } or tuples [time, open, high, low, close, volume?].
+ * Time is normalized to unix seconds. Missing volume is NEVER fabricated.
  */
 export function normalizeBars(input) {
   if (!Array.isArray(input)) return [];
   const parsed = [];
   for (const row of input) {
-    let time, open, high, low, close;
+    let time, open, high, low, close, rawVol = null;
     if (Array.isArray(row)) {
-      [time, open, high, low, close] = row.map(Number);
+      [time, open, high, low, close] = row.slice(0, 5).map(Number);
+      rawVol = row.length >= 6 ? row[5] : null;
     } else if (row && typeof row === "object") {
       time = Number(row.time);
       open = Number(row.open ?? row.open_price);
       high = Number(row.high ?? row.high_price);
       low = Number(row.low ?? row.low_price);
       close = Number(row.close ?? row.close_price);
+      rawVol = row.volume ?? null;
     } else {
       continue;
     }
@@ -87,7 +91,9 @@ export function normalizeBars(input) {
     if (time > 1e12) time = Math.floor(time / 1000);
     if (open <= 0 || high <= 0 || low <= 0 || close <= 0) continue;
     if (high < Math.max(open, close, low) || low > Math.min(open, close, high)) continue;
-    parsed.push({ time, open, high, low, close });
+    const vNum = rawVol === null || rawVol === undefined || rawVol === "" ? null : Number(rawVol);
+    const hasVol = vNum !== null && Number.isFinite(vNum) && vNum >= 0;
+    parsed.push(hasVol ? { time, open, high, low, close, volume: vNum } : { time, open, high, low, close });
   }
   parsed.sort((a, b) => a.time - b.time);
   const deduped = [];
@@ -160,8 +166,9 @@ export function atrSeries(bars, period = 14) {
   return out;
 }
 
-export function computeIndicators(bars) {
+export function computeIndicators(bars, profile = null) {
   if (!bars.length) return { status: "insufficient_data" };
+  const pCfg = profile || resolveStrategyProfile({});
   const closes = bars.map((b) => b.close);
   const ema20 = emaSeries(closes, 20);
   const ema50 = emaSeries(closes, 50);
@@ -183,9 +190,9 @@ export function computeIndicators(bars) {
   const atrRatio = lastAtr && avgAtr > 0 ? lastAtr / avgAtr : 1;
   const volatilityRegime = lastAtr == null
     ? "unknown"
-    : atrRatio >= 1.35 ? "high_expanding"
-    : atrRatio >= 1.1 ? "elevated"
-    : atrRatio <= 0.72 ? "low_compressed"
+    : atrRatio >= pCfg.atrExpandingRatio ? "high_expanding"
+    : atrRatio >= pCfg.atrElevatedRatio ? "elevated"
+    : atrRatio <= pCfg.atrCompressedRatio ? "low_compressed"
     : "normal";
 
   // ADX 14 (trend strength)
@@ -238,6 +245,40 @@ export function computeIndicators(bars) {
     ? macdLineSeries.at(-2) - macdSigSeries.at(-2)
     : null;
 
+  // Bollinger Bands (20, 2)
+  let bollinger20_2 = null;
+  if (closes.length >= 20) {
+    const win = closes.slice(-20);
+    const mean = win.reduce((a, b) => a + b, 0) / 20;
+    const variance = win.reduce((s, v) => s + (v - mean) ** 2, 0) / 20;
+    const std = Math.sqrt(variance);
+    const upper = mean + 2 * std;
+    const lower = mean - 2 * std;
+    const span = upper - lower;
+    bollinger20_2 = {
+      middle: roundPrice(mean, 6),
+      upper: roundPrice(upper, 6),
+      lower: roundPrice(lower, 6),
+      bandwidth_pct: mean > 0 ? roundPrice((span / mean) * 100, 3) : null,
+      percent_b: span > 0 ? roundPrice((lastClose - lower) / span, 3) : 0.5,
+    };
+  }
+
+  // Donchian (20) prior-bar breakout reference (strictly excludes current bar)
+  let donchian20 = null;
+  let breakoutStatus = "insufficient_history";
+  if (bars.length >= 21) {
+    const prior = bars.slice(-21, -1);
+    const high = Math.max(...prior.map((b) => b.high));
+    const low = Math.min(...prior.map((b) => b.low));
+    donchian20 = { high: roundPrice(high, 6), low: roundPrice(low, 6) };
+    breakoutStatus = lastClose > high
+      ? "close_above_prior_20_bar_high"
+      : lastClose < low
+        ? "close_below_prior_20_bar_low"
+        : "inside_prior_20_bar_range";
+  }
+
   // EMA Trend summary
   let emaTrend = "insufficient_history";
   if (lastE20 !== null && lastE50 !== null) {
@@ -282,6 +323,31 @@ export function computeIndicators(bars) {
     : lastRsi <= 45 ? "bearish"
     : "neutral";
 
+  // Honest volume metrics — computed ONLY when finite positive candle volume exists
+  const volBars = bars.filter((b) => Number.isFinite(b.volume) && b.volume >= 0);
+  const hasRealVolume = volBars.some((b) => b.volume > 0);
+  let volumeMetrics;
+  if (hasRealVolume) {
+    const latestVol = bars.at(-1).volume ?? null;
+    const priorVols = bars.slice(-21, -1).map((b) => b.volume).filter((v) => Number.isFinite(v) && v >= 0);
+    const avgVol20 = priorVols.length >= 5 ? priorVols.reduce((a, b) => a + b, 0) / priorVols.length : null;
+    const rvol20 = latestVol !== null && avgVol20 && avgVol20 > 0 ? latestVol / avgVol20 : null;
+    volumeMetrics = {
+      available: true,
+      kind: "candle_exchange_volume",
+      bar_count_with_volume: volBars.length,
+      latest_volume: roundPrice(latestVol, 4),
+      avg_volume20: roundPrice(avgVol20, 4),
+      rvol20: roundPrice(rvol20, 2),
+      note: "Candle-level volume only; NOT tick-level CVD, footprint, or order-book delta.",
+    };
+  } else {
+    volumeMetrics = {
+      available: false,
+      reason: "OHLC-only feed; VWAP, OBV, RVOL, volume profile, and CVD are intentionally excluded.",
+    };
+  }
+
   return {
     status: "computed_from_validated_ohlc",
     ema: {
@@ -309,11 +375,13 @@ export function computeIndicators(bars) {
       adx14: roundPrice(adx14, 2),
       plus_di14: roundPrice(plusDi14, 2),
       minus_di14: roundPrice(minusDi14, 2),
+      bollinger20_2: bollinger20_2,
     },
-    volume_based_metrics: {
-      available: false,
-      reason: "OHLC-only feed; VWAP, OBV, volume profile, and CVD are intentionally excluded.",
+    breakout_reference: {
+      donchian20,
+      status: breakoutStatus,
     },
+    volume_based_metrics: volumeMetrics,
     _series: { atr14: atr14Series, ema20, ema50 },
   };
 }
@@ -322,10 +390,10 @@ export function computeIndicators(bars) {
 // Swing Pivots & Market Structure (HH/HL/LH/LL, BOS vs Wick, CHoCH/MSS)
 // ---------------------------------------------------------------------------
 
-export function detectSwingPivots(bars, left = 2, right = 2) {
+export function detectSwingPivots(bars, left = 2, right = 2, profile = null) {
   const highs = [];
   const lows = [];
-  if (bars.length < left + right + 1) return { highs, lows, sequence: [] };
+  if (bars.length < left + right + 1) return { highs, lows, sequence: [], left, right, eqTolerance: 0 };
   for (let i = left; i < bars.length - right; i++) {
     const b = bars[i];
     let isHigh = true;
@@ -341,13 +409,14 @@ export function detectSwingPivots(bars, left = 2, right = 2) {
       }
       if (!isHigh && !isLow) break;
     }
-    if (isHigh) highs.push({ index: i, time: b.time, price: b.high, kind: "high" });
-    if (isLow) lows.push({ index: i, time: b.time, price: b.low, kind: "low" });
+    if (isHigh) highs.push({ index: i, confirmedAtIndex: i + right, time: b.time, price: b.high, kind: "high", confirmationStatus: "confirmed" });
+    if (isLow) lows.push({ index: i, confirmedAtIndex: i + right, time: b.time, price: b.low, kind: "low", confirmationStatus: "confirmed" });
   }
 
   // Label HH / LH / EQH and HL / LL / EQL relative to prior swing
+  const pCfg = profile || resolveStrategyProfile({});
   const avgRange = bars.slice(-30).reduce((s, b) => s + (b.high - b.low), 0) / Math.max(1, Math.min(30, bars.length));
-  const eqTol = Math.max(avgRange * 0.22, bars.at(-1).close * 0.0005);
+  const eqTol = Math.max(avgRange * pCfg.eqToleranceAtrRatio, bars.at(-1).close * pCfg.eqTolerancePricePct);
 
   const labelSeries = (list, isHigh) => list.map((p, idx) => {
     if (idx === 0) return { ...p, label: isHigh ? "SH" : "SL" };
@@ -361,20 +430,27 @@ export function detectSwingPivots(bars, left = 2, right = 2) {
   const labeledHighs = labelSeries(highs, true);
   const labeledLows = labelSeries(lows, false);
   const sequence = [...labeledHighs, ...labeledLows].sort((a, b) => a.index - b.index || (a.kind === "high" ? -1 : 1));
-  return { highs: labeledHighs, lows: labeledLows, sequence, eqTolerance: eqTol };
+  return { highs: labeledHighs, lows: labeledLows, sequence, left, right, eqTolerance: eqTol };
 }
 
 /**
- * Scan recent closed bars against confirmed prior swings to distinguish:
+ * Scan closed bars against STRICTLY CONFIRMED prior swings (index <= i - pivotRight)
+ * so zero look-ahead leakage occurs — appending future bars can NEVER alter past events.
+ * Distinguishes:
  *   - confirmed close-through BOS (continuation)
  *   - confirmed close-through CHoCH / MSS (reversal)
  *   - temporary wick sweep (wick beyond, close back inside)
+ *   - developing unconfirmed extrema inside the right-hand confirmation lag window
  */
-export function detectStructureEvents(bars, pivots, atrValue) {
+export function detectStructureEvents(bars, pivots, atrValue, options = {}) {
   const events = [];
   const sweeps = [];
   const wickPenetrations = [];
-  if (bars.length < 6) return { events, sweeps, wickPenetrations, trendState: "unknown" };
+  const pivotRight = Number.isInteger(options.pivotRight) ? options.pivotRight : (Number.isInteger(pivots?.right) ? pivots.right : 2);
+  const displacementAtrMult = Number.isFinite(options.displacementAtrMult) ? options.displacementAtrMult : 0.9;
+  if (bars.length < 6) {
+    return { events, sweeps, wickPenetrations, trendState: "unknown", developingExtrema: { high: null, low: null }, pivotRight };
+  }
 
   const allHighs = pivots.highs;
   const allLows = pivots.lows;
@@ -384,18 +460,19 @@ export function detectStructureEvents(bars, pivots, atrValue) {
   const sweptHighIdx = new Set();
   const sweptLowIdx = new Set();
 
-  // Walk through bars in chronological order
+  // Walk through bars in strict chronological order with zero future-bar peeking
   for (let i = 0; i < bars.length; i++) {
     const bar = bars[i];
-    // Find latest confirmed swing high/low formed strictly before bar i
-    const availH = allHighs.filter((h) => h.index < i - 1 && !brokenHighIdx.has(h.index));
-    const availL = allLows.filter((l) => l.index < i - 1 && !brokenLowIdx.has(l.index));
+    const maxConfirmedIdx = i - pivotRight;
+    // Strictly confirmed pivots formed at or before bar (i - pivotRight)
+    const availH = allHighs.filter((h) => h.index <= maxConfirmedIdx && !brokenHighIdx.has(h.index));
+    const availL = allLows.filter((l) => l.index <= maxConfirmedIdx && !brokenLowIdx.has(l.index));
     const lastH = availH.at(-1);
     const lastL = availL.at(-1);
 
-    // Update rolling prior swing trend before evaluating breaks
-    const twoH = allHighs.filter((h) => h.index < i).slice(-2);
-    const twoL = allLows.filter((l) => l.index < i).slice(-2);
+    // Update rolling prior swing trend strictly from confirmed pivots only
+    const twoH = allHighs.filter((h) => h.index <= maxConfirmedIdx).slice(-2);
+    const twoL = allLows.filter((l) => l.index <= maxConfirmedIdx).slice(-2);
     if (twoH.length === 2 && twoL.length === 2) {
       if (twoH[1].price > twoH[0].price && twoL[1].price > twoL[0].price) trendState = "bullish";
       else if (twoH[1].price < twoH[0].price && twoL[1].price < twoL[0].price) trendState = "bearish";
@@ -405,17 +482,19 @@ export function detectStructureEvents(bars, pivots, atrValue) {
       if (bar.close > lastH.price) {
         const isReversal = trendState === "bearish";
         const body = Math.abs(bar.close - bar.open);
-        const displacement = atrValue ? body >= atrValue * 0.9 : false;
+        const displacement = atrValue ? body >= atrValue * displacementAtrMult : false;
         events.push({
           type: isReversal ? "CHoCH" : "BOS",
           direction: "buy",
           confirmed: true,
+          confirmationStatus: "confirmed",
           breakType: "candle_close",
           displacement,
           index: i,
           time: bar.time,
           price: lastH.price,
           closePrice: bar.close,
+          swingIndex: lastH.index,
           swingTime: lastH.time,
           evidence: `${isReversal ? "Bullish CHoCH/MSS" : "Bullish BOS"}: candle closed at ${roundPrice(bar.close)} above confirmed swing high ${roundPrice(lastH.price)}${displacement ? " with displacement" : ""}.`,
         });
@@ -426,12 +505,14 @@ export function detectStructureEvents(bars, pivots, atrValue) {
           type: "BSL_SWEEP",
           direction: "sell",
           confirmed: true,
+          confirmationStatus: "confirmed",
           breakType: "wick_only",
           index: i,
           time: bar.time,
           price: lastH.price,
           wickExtreme: bar.high,
           closePrice: bar.close,
+          swingIndex: lastH.index,
           swingTime: lastH.time,
           evidence: `Temporary wick above swing high ${roundPrice(lastH.price)} (high ${roundPrice(bar.high)}), closed back inside at ${roundPrice(bar.close)} — NOT a confirmed BOS.`,
         };
@@ -445,17 +526,19 @@ export function detectStructureEvents(bars, pivots, atrValue) {
       if (bar.close < lastL.price) {
         const isReversal = trendState === "bullish";
         const body = Math.abs(bar.close - bar.open);
-        const displacement = atrValue ? body >= atrValue * 0.9 : false;
+        const displacement = atrValue ? body >= atrValue * displacementAtrMult : false;
         events.push({
           type: isReversal ? "CHoCH" : "BOS",
           direction: "sell",
           confirmed: true,
+          confirmationStatus: "confirmed",
           breakType: "candle_close",
           displacement,
           index: i,
           time: bar.time,
           price: lastL.price,
           closePrice: bar.close,
+          swingIndex: lastL.index,
           swingTime: lastL.time,
           evidence: `${isReversal ? "Bearish CHoCH/MSS" : "Bearish BOS"}: candle closed at ${roundPrice(bar.close)} below confirmed swing low ${roundPrice(lastL.price)}${displacement ? " with displacement" : ""}.`,
         });
@@ -466,12 +549,14 @@ export function detectStructureEvents(bars, pivots, atrValue) {
           type: "SSL_SWEEP",
           direction: "buy",
           confirmed: true,
+          confirmationStatus: "confirmed",
           breakType: "wick_only",
           index: i,
           time: bar.time,
           price: lastL.price,
           wickExtreme: bar.low,
           closePrice: bar.close,
+          swingIndex: lastL.index,
           swingTime: lastL.time,
           evidence: `Temporary wick below swing low ${roundPrice(lastL.price)} (low ${roundPrice(bar.low)}), closed back inside at ${roundPrice(bar.close)} — NOT a confirmed BOS.`,
         };
@@ -482,7 +567,13 @@ export function detectStructureEvents(bars, pivots, atrValue) {
     }
   }
 
-  return { events, sweeps, wickPenetrations, trendState };
+  // Expose developing extrema inside the unconfirmed right-hand window (strictly labeled developing)
+  const tailStart = Math.max(0, bars.length - Math.max(1, pivotRight));
+  const tailBars = bars.slice(tailStart);
+  const devHigh = tailBars.reduce((best, b, idx) => (!best || b.high > best.price ? { index: tailStart + idx, time: b.time, price: b.high, confirmationStatus: "developing" } : best), null);
+  const devLow = tailBars.reduce((best, b, idx) => (!best || b.low < best.price ? { index: tailStart + idx, time: b.time, price: b.low, confirmationStatus: "developing" } : best), null);
+
+  return { events, sweeps, wickPenetrations, trendState, developingExtrema: { high: devHigh, low: devLow }, pivotRight };
 }
 
 // ---------------------------------------------------------------------------
@@ -904,7 +995,69 @@ export function detectBreakoutRetest(bars, srZones) {
   return { status: "none", detail: null };
 }
 
-function classifyMarketCondition(trendState, adx14, atrRatio, dealingRange, pivots) {
+/**
+ * Detect sustained impulsive moves that lack 2-bar swing pullbacks so clean trends
+ * do not falsely collapse to direction="none" / pivots=0.
+ * Output is explicitly tagged confirmationStatus="developing" (distinct from swing-confirmed structure).
+ */
+export function detectImpulsiveTrend(bars, indicators, profile = null) {
+  const pCfg = profile || resolveStrategyProfile({});
+  const minBars = pCfg.minBarsForImpulseTrend ?? 15;
+  if (!Array.isArray(bars) || bars.length < minBars || !indicators?.ema) {
+    return { direction: "none", directionalCloseRatio: 0, emaSeparationPct: 0, evidence: null };
+  }
+  const win = bars.slice(-Math.min(20, bars.length));
+  let upMoves = 0;
+  let downMoves = 0;
+  let totalBody = 0;
+  for (let i = 1; i < win.length; i++) {
+    if (win[i].close > win[i - 1].close) upMoves++;
+    else if (win[i].close < win[i - 1].close) downMoves++;
+    totalBody += Math.abs(win[i].close - win[i].open);
+  }
+  const steps = Math.max(1, win.length - 1);
+  const upRatio = upMoves / steps;
+  const downRatio = downMoves / steps;
+  const lastClose = win.at(-1).close;
+  const avgBody = totalBody / steps;
+  const atr = indicators.volatility?.atr14 ?? null;
+  const adx = indicators.volatility?.adx14 ?? null;
+  const e20 = indicators.ema.ema20;
+  const e50 = indicators.ema.ema50;
+  const e20Slope = indicators.ema.ema20_slope;
+  const emaSepPct = e20 != null && e50 != null && lastClose > 0 ? Math.abs(e20 - e50) / lastClose : 0;
+  const hasEmaBull = e20 != null && (e50 != null ? (e20 > e50 && lastClose > e20) : (lastClose > e20 && e20Slope === "rising"));
+  const hasEmaBear = e20 != null && (e50 != null ? (e20 < e50 && lastClose < e20) : (lastClose < e20 && e20Slope === "falling"));
+  const bodyOk = !atr || atr <= 0 || avgBody >= atr * pCfg.impulseMinBodyToAtr;
+  const sepOk = e50 == null ? true : emaSepPct >= pCfg.impulseMinEmaSeparationPct;
+  const adxOk = adx == null || adx >= pCfg.adxRangingThreshold;
+
+  if (upRatio >= pCfg.impulseDirectionalCloseRatio && hasEmaBull && bodyOk && sepOk && adxOk) {
+    return {
+      direction: "buy",
+      directionalCloseRatio: roundPrice(upRatio, 3),
+      emaSeparationPct: roundPrice(emaSepPct * 100, 3),
+      evidence: `Developing bullish impulse without swing pullbacks (${Math.round(upRatio * 100)}% higher closes, rising EMA structure${adx != null ? `, ADX ${roundPrice(adx, 1)}` : ""}).`,
+    };
+  }
+  if (downRatio >= pCfg.impulseDirectionalCloseRatio && hasEmaBear && bodyOk && sepOk && adxOk) {
+    return {
+      direction: "sell",
+      directionalCloseRatio: roundPrice(downRatio, 3),
+      emaSeparationPct: roundPrice(emaSepPct * 100, 3),
+      evidence: `Developing bearish impulse without swing pullbacks (${Math.round(downRatio * 100)}% lower closes, falling EMA structure${adx != null ? `, ADX ${roundPrice(adx, 1)}` : ""}).`,
+    };
+  }
+  return {
+    direction: "none",
+    directionalCloseRatio: roundPrice(Math.max(upRatio, downRatio), 3),
+    emaSeparationPct: roundPrice(emaSepPct * 100, 3),
+    evidence: null,
+  };
+}
+
+function classifyMarketCondition(trendState, adx14, atrRatio, dealingRange, pivots, profile = null, impulseTrend = null) {
+  const pCfg = profile || resolveStrategyProfile({});
   const recentBarsRange = dealingRange ? dealingRange.high - dealingRange.low : 0;
   const lastH = pivots.highs.slice(-2);
   const lastL = pivots.lows.slice(-2);
@@ -912,17 +1065,23 @@ function classifyMarketCondition(trendState, adx14, atrRatio, dealingRange, pivo
     (lastH[1].price > lastH[0].price && lastL[1].price < lastL[0].price) ||
     (lastH[1].price < lastH[0].price && lastL[1].price > lastL[0].price)
   );
-  if (atrRatio !== null && atrRatio <= 0.72) {
+  if (atrRatio !== null && atrRatio <= pCfg.atrCompressedRatio) {
     return { condition: "consolidating", label: "Consolidating (Volatility Compression)", momentumType: "corrective" };
   }
-  if (mixedSwings || (adx14 !== null && adx14 < 18)) {
+  if (mixedSwings || (adx14 !== null && adx14 < pCfg.adxRangingThreshold)) {
     return { condition: "range_bound", label: "Range-Bound / Choppy", momentumType: "corrective" };
   }
   if (trendState === "bullish" && recentBarsRange > 0) {
-    return { condition: "trending_bullish", label: adx14 >= 25 ? "Strong Bullish Trend" : "Bullish Market Structure", momentumType: adx14 >= 22 ? "impulsive" : "corrective" };
+    return { condition: "trending_bullish", label: adx14 >= pCfg.adxTrendingThreshold ? "Strong Bullish Trend" : "Bullish Market Structure", momentumType: adx14 >= pCfg.adxImpulsiveThreshold ? "impulsive" : "corrective" };
   }
   if (trendState === "bearish" && recentBarsRange > 0) {
-    return { condition: "trending_bearish", label: adx14 >= 25 ? "Strong Bearish Trend" : "Bearish Market Structure", momentumType: adx14 >= 22 ? "impulsive" : "corrective" };
+    return { condition: "trending_bearish", label: adx14 >= pCfg.adxTrendingThreshold ? "Strong Bearish Trend" : "Bearish Market Structure", momentumType: adx14 >= pCfg.adxImpulsiveThreshold ? "impulsive" : "corrective" };
+  }
+  if (impulseTrend?.direction === "buy") {
+    return { condition: "trending_bullish", label: "Developing Bullish Impulse (No Pullback)", momentumType: "impulsive", developing: true };
+  }
+  if (impulseTrend?.direction === "sell") {
+    return { condition: "trending_bearish", label: "Developing Bearish Impulse (No Pullback)", momentumType: "impulsive", developing: true };
   }
   return { condition: "transitional", label: "Transitional / Unclear Direction", momentumType: "mixed" };
 }
@@ -946,32 +1105,41 @@ export function computeRiskReward(direction, entry, stopLoss, target) {
 
 export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
   const bars = normalizeBars(rawBars);
+  const profile = options.profile || resolveStrategyProfile({ symbol: options.symbol, timeframe });
   const step = TIMEFRAME_SECONDS[timeframe] ?? 60;
   const last = bars.at(-1) ?? null;
 
-  if (bars.length < 15 || !last) {
+  if (bars.length < profile.minBarsForStructure || !last) {
     return {
       timeframe,
       status: "insufficient_data",
       barCount: bars.length,
       direction: "none",
+      directionSource: "insufficient_bars",
+      confirmationStatus: "unavailable",
       priorTrend: "unknown",
       lastClose: last?.close ?? null,
       lastTime: last?.time ?? null,
       drawings: [],
-      warnings: [`Only ${bars.length} valid candle(s) on ${timeframe}; at least 15 closed candles are required for structure detection.`],
+      profileMeta: profile.profileMeta,
+      warnings: [`Only ${bars.length} valid candle(s) on ${timeframe}; at least ${profile.minBarsForStructure} closed candles are required for structure detection.`],
     };
   }
 
-  const indicators = computeIndicators(bars);
+  const indicators = computeIndicators(bars, profile);
   const atrValue = indicators.volatility?.atr14 ?? null;
-  const pivotSpan = timeframe === "1m" ? 3 : 2;
-  const pivots = detectSwingPivots(bars, pivotSpan, pivotSpan);
-  const structureInfo = detectStructureEvents(bars, pivots, atrValue);
+  const pivots = detectSwingPivots(bars, profile.pivotLeft, profile.pivotRight, profile);
+  const structureInfo = detectStructureEvents(bars, pivots, atrValue, {
+    pivotRight: profile.pivotRight,
+    displacementAtrMult: profile.displacementAtrMult,
+  });
+  const impulseTrend = structureInfo.trendState === "unknown"
+    ? detectImpulsiveTrend(bars, indicators, profile)
+    : { direction: "none", directionalCloseRatio: 0, emaSeparationPct: 0, evidence: null };
   const liquidityPools = detectLiquidityPools(bars, pivots, pivots.eqTolerance);
   const fvgs = detectFVGs(bars, atrValue, 5);
   const orderBlocks = detectOrderBlocks(bars, structureInfo.events, 4);
-  const dealingRange = detectDealingRange(bars, Math.min(40, bars.length));
+  const dealingRange = detectDealingRange(bars, Math.min(profile.dealingRangeLookback, bars.length));
   const patterns = detectCandlestickPatterns(bars, atrValue);
   const srZones = detectSupportResistance(bars, pivots, atrValue);
   const trendlines = detectTrendlines(pivots);
@@ -981,11 +1149,13 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
     indicators.volatility?.adx14 ?? null,
     indicators.volatility?.atr_ratio ?? null,
     dealingRange,
-    pivots
+    pivots,
+    profile,
+    impulseTrend
   );
 
-  // Recent event flags (within last 6 candles for recency)
-  const recencyCut = Math.max(0, bars.length - 6);
+  // Recent event flags (profile-configurable recency window)
+  const recencyCut = Math.max(0, bars.length - profile.eventRecencyBars);
   const recentEvents = structureInfo.events.filter((e) => e.index >= recencyCut);
   const recentSweeps = structureInfo.sweeps.filter((s) => s.index >= recencyCut);
   const latestEvent = structureInfo.events.at(-1) ?? null;
@@ -998,14 +1168,44 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
   const sweepLow = recentSweeps.some((s) => s.direction === "buy");
   const sweepHigh = recentSweeps.some((s) => s.direction === "sell");
 
-  // Directional read grounded in confirmed structure & sweeps
+  // Directional read grounded in confirmed structure, range-bound discipline, and developing impulse
   let direction = "none";
-  if (bullishMss || bullishBos) direction = "buy";
-  else if (bearishMss || bearishBos) direction = "sell";
-  else if (sweepLow && !sweepHigh) direction = "buy";
-  else if (sweepHigh && !sweepLow) direction = "sell";
-  else if (structureInfo.trendState === "bullish") direction = "buy";
-  else if (structureInfo.trendState === "bearish") direction = "sell";
+  let directionSource = "unclear_transitional";
+  let confirmationStatus = "developing";
+  if (bullishMss || bullishBos) {
+    direction = "buy";
+    directionSource = "confirmed_structure_break";
+    confirmationStatus = "confirmed";
+  } else if (bearishMss || bearishBos) {
+    direction = "sell";
+    directionSource = "confirmed_structure_break";
+    confirmationStatus = "confirmed";
+  } else if (marketCondition.condition === "range_bound") {
+    // Do NOT allow choppy oscillating swings or a single wick to emit a fake trend bias
+    direction = "none";
+    directionSource = "range_bound_no_breakout";
+    confirmationStatus = "developing";
+  } else if (sweepLow && !sweepHigh) {
+    direction = "buy";
+    directionSource = "confirmed_liquidity_sweep";
+    confirmationStatus = "confirmed";
+  } else if (sweepHigh && !sweepLow) {
+    direction = "sell";
+    directionSource = "confirmed_liquidity_sweep";
+    confirmationStatus = "confirmed";
+  } else if (structureInfo.trendState === "bullish") {
+    direction = "buy";
+    directionSource = "confirmed_swing_structure";
+    confirmationStatus = "confirmed";
+  } else if (structureInfo.trendState === "bearish") {
+    direction = "sell";
+    directionSource = "confirmed_swing_structure";
+    confirmationStatus = "confirmed";
+  } else if (impulseTrend.direction !== "none") {
+    direction = impulseTrend.direction;
+    directionSource = "developing_impulsive_trend";
+    confirmationStatus = "developing";
+  }
 
   const inducement = detectInducement(bars, pivots, direction);
 
@@ -1190,6 +1390,11 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
   // Strip private _series before returning plain JSON-safe object
   const { _series, ...cleanIndicators } = indicators;
 
+  const optionalDataStatus = buildOptionalDataStatus({
+    hasVolume: cleanIndicators.volume_based_metrics?.available === true,
+    volumeKind: cleanIndicators.volume_based_metrics?.kind || null,
+  });
+
   return {
     timeframe,
     role: TIMEFRAME_ROLES[timeframe]?.role ?? "supplementary",
@@ -1198,7 +1403,11 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
     isStale,
     ageSeconds: Math.round(ageMs / 1000),
     direction,
+    directionSource,
+    confirmationStatus,
     priorTrend: structureInfo.trendState,
+    developingExtrema: structureInfo.developingExtrema,
+    impulseTrend,
     marketCondition,
     moveType,
     lastClose: roundPrice(last.close, 6),
@@ -1222,14 +1431,16 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
     liquidityPools,
     inducement,
     fvg: fvgs.active.at(-1) ?? null,
-    fvgs: fvgs.active,
+    fvgs: fvgs.active.map((z) => ({ ...z, confirmationStatus: z.status === "invalidated" ? "invalidated" : z.status === "mitigated" ? "mitigated" : "confirmed" })),
     orderBlock: orderBlocks.active[0] ?? null,
-    orderBlocks: orderBlocks.active,
+    orderBlocks: orderBlocks.active.map((z) => ({ ...z, confirmationStatus: z.status === "invalidated" ? "invalidated" : z.status === "mitigated" ? "mitigated" : "confirmed" })),
     supportResistance: srZones,
     trendlines,
     candlestickPatterns: patterns,
     breakoutRetest,
     indicators: cleanIndicators,
+    optional_data_status: optionalDataStatus,
+    profileMeta: profile.profileMeta,
     drawings,
     warnings: isStale ? [`${timeframe.toUpperCase()} candle is stale (${Math.round(ageMs / 60000)}m old).`] : [],
   };
@@ -1250,7 +1461,7 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
       missingFrames.push(tf);
       continue;
     }
-    const res = analyzeTimeframe(raw, tf, options);
+    const res = analyzeTimeframe(raw, tf, { ...options, symbol });
     analyzedFrames[tf] = res;
     if (res.status !== "ok") missingFrames.push(tf);
     else if (res.isStale) staleFrames.push(tf);
@@ -1604,9 +1815,13 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
     confidence,
     evidence_tier: evidenceTier,
     direction: bias,
+    direction_source: primaryBiasFrame.directionSource ?? null,
+    confirmation_status: primaryBiasFrame.confirmationStatus ?? null,
     market_bias: bias === "buy" ? "bullish" : bias === "sell" ? "bearish" : "neutral",
     market_condition: pickTf.marketCondition,
     data_quality: dataQuality,
+    optional_data_status: pickTf.optional_data_status || buildOptionalDataStatus({ hasVolume: false }),
+    strategy_profile_used: pickTf.profileMeta || null,
     missing_timeframes: missingFrames,
     stale_timeframes: staleFrames,
     htf_conflict: htfConflict,

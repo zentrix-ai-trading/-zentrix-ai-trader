@@ -15,6 +15,7 @@
  */
 
 import { TIMEFRAME_SECONDS, TIMEFRAME_MAX_AGE_MS, normalizeBars } from "./analysis-engine.js";
+import { buildOptionalDataStatus } from "./strategy-config.js";
 
 export const SUPPORTED_SYMBOLS = [
   "XAUUSD", "XAGUSD", "EURUSD", "GBPUSD", "USDJPY", "USDCHF", "USDCAD",
@@ -120,6 +121,10 @@ export function validateClosedCandles(rawRows, timeframe = "1m") {
       continue;
     }
 
+    const rawVol = isDbRow ? r.volume : Array.isArray(r) ? r[5] : r.volume;
+    const vol = rawVol === null || rawVol === undefined || rawVol === "" ? null : Number(rawVol);
+    const cleanVol = vol !== null && Number.isFinite(vol) && vol >= 0 ? vol : null;
+
     if (byTime.has(time)) duplicatesRemoved++;
     byTime.set(time, {
       time,
@@ -127,6 +132,7 @@ export function validateClosedCandles(rawRows, timeframe = "1m") {
       high: h,
       low: l,
       close: c,
+      ...(cleanVol !== null ? { volume: cleanVol } : {}),
       closed: true,
       observedAt: isDbRow ? r.observed_at : new Date((time + step) * 1000).toISOString(),
     });
@@ -218,6 +224,11 @@ export function buildMarketDataSnapshot({
 
   const upperSym = String(symbol || "").toUpperCase();
   const normProvider = String(provider || "unknown");
+  const hasRealVolume = cleanClosed.some((b) => Number.isFinite(b.volume) && b.volume > 0);
+  const optionalDataStatus = buildOptionalDataStatus({
+    hasVolume: hasRealVolume,
+    volumeKind: hasRealVolume && normProvider === "Binance" ? "exchange_spot_volume" : hasRealVolume ? "provider_volume" : null,
+  });
   const snapshotId = `${upperSym}|${timeframe}|${normProvider}|${providerSymbol || upperSym}|${lastClosed?.time ?? 0}|${cleanClosed.length}|${latestPrice ?? "na"}`;
 
   return {
@@ -242,6 +253,7 @@ export function buildMarketDataSnapshot({
     candleAgeSeconds: Number.isFinite(candleAgeMs) ? Math.round(candleAgeMs / 1000) : null,
     liveTickAgeSeconds: Number.isFinite(tickAgeMs) ? Math.round(tickAgeMs / 1000) : null,
     fetchedAt: new Date(fetchedAtMs).toISOString(),
+    optionalDataStatus,
     validation: {
       accepted: cleanClosed.length,
       rejected: rejectedCount,
@@ -329,10 +341,13 @@ export function buildCompactAIContext(snapshot, extras = {}) {
       viewport: extras.viewport || null,
     },
     consistency_check: consistency,
+    optional_data_status: snapshot.optionalDataStatus || null,
     cursor: extras.cursor || null,
     recent_closed_candles_ohlc: recentCandles,
     structure_summary: tfFrame && tfFrame.status === "ok" ? {
       direction: tfFrame.direction,
+      direction_source: tfFrame.directionSource ?? null,
+      confirmation_status: tfFrame.confirmationStatus ?? null,
       condition: tfFrame.marketCondition?.label ?? null,
       range_high: tfFrame.rangeHigh,
       range_low: tfFrame.rangeLow,
@@ -423,6 +438,7 @@ export function buildSnapshotAnalysisPayload(snapshot, mtfAnalysis, tfClosedBars
       bearish_scenario: mtfAnalysis.bearish_scenario || null,
       setup_candidate: mtfAnalysis.setup_candidate || null,
       what_would_change: mtfAnalysis.what_would_change || null,
+      optional_data_status: mtfAnalysis.optional_data_status || snapshot.optionalDataStatus || null,
       confirmations: {
         ...(mtfAnalysis.confirmations || {}),
         // No economic calendar feed is attached to browser-direct crypto analysis.
