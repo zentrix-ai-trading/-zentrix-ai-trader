@@ -24,6 +24,7 @@ const freshness: Record<string, number> = {
 const symbols: Record<string, { path: string; providerSymbol: string; assetClass: string }> = {};
 const fx = ["EURUSD","GBPUSD","USDJPY","USDCHF","USDCAD","AUDUSD","NZDUSD","EURJPY","GBPJPY","EURGBP","EURCHF","EURCAD","EURAUD","EURNZD","GBPCHF","GBPCAD","GBPAUD","GBPNZD","AUDJPY","AUDCAD","AUDCHF","AUDNZD","NZDJPY","NZDCAD","NZDCHF","CADJPY","CADCHF","CHFJPY"];
 for (const s of fx) symbols[s] = { path: "forex", providerSymbol: s, assetClass: "forex" };
+for (const s of ["BTCUSD","ETHUSD"]) symbols[s] = { path: "crypto", providerSymbol: s, assetClass: "crypto" };
 for (const s of ["XAUUSD","XAGUSD"]) symbols[s] = { path: "commodities", providerSymbol: s, assetClass: "commodities" };
 for (const s of ["QQQ","SPY","DIA","AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","AMD"]) symbols[s] = { path: "stocks", providerSymbol: s, assetClass: "stocks" };
 
