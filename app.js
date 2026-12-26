@@ -505,7 +505,7 @@ async function connectLiveMarketStream(){
       if(message.type==="stream_connected"){
         liveStreamConnectedAtMs=Date.now();
         $("feed-label").textContent="LIVE STREAM CONNECTED";
-        $("feed-pill").textContent="LIVE · FASTFOREX";$("feed-pill").className="pill good";
+        $("feed-pill").textContent="LIVE · SIFTINGIO";$("feed-pill").className="pill good";
         $("feed-detail").textContent="SiftingIO live price stream · "+symbol+" · waiting for first tick. Current forming candle is provisional until the next full timeframe boundary.";
         return;
       }
@@ -1065,7 +1065,7 @@ async function loadChart(){
   if(reqGen!==chartLoadGeneration||symbol!==selectedSymbol()||tf!==activeTf)return;
   if(error){setChartMessage("Unable to read market candles.<br><small>"+esc(error.message)+"</small>");restoreLiveStreamStatus();return;}
   const storedRows=data||[];
-  // FastFOREX is authoritative for FX and metals. Ignore legacy OANDA rows
+  // SiftingIO is authoritative for FX and metals. Ignore legacy OANDA rows
   // so a cached historical provider cannot silently override the selected feed.
   activeChartProvider="SiftingIO";
   const providerRows=storedRows.filter(r=>r.raw_metadata?.provider_name==="SiftingIO");
@@ -1161,9 +1161,9 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
     }catch(err){
       const message=err.message||"Unknown error";
       syncBlockedUntil=Date.now()+180000;
-      $("feed-label").textContent="FASTFOREX SYNC PAUSED";
+      $("feed-label").textContent="SIFTINGIO SYNC PAUSED";
       $("feed-detail").textContent="SiftingIO could not refresh this market. Refresh attempts are paused for 3 minutes to protect provider limits: "+message+". Existing candles remain unchanged.";
-      if(reason==="manual")addMessage("assistant","FASTFOREX DATA FEED","SiftingIO could not refresh this market. Zentrix has paused further requests for 3 minutes to protect provider limits. Existing candles are unchanged.");
+      if(reason==="manual")addMessage("assistant","SIFTINGIO DATA FEED","SiftingIO could not refresh this market. Zentrix has paused further requests for 3 minutes to protect provider limits. Existing candles are unchanged.");
       await loadChart();return null;
     }finally{btn.disabled=false;btn.textContent=old;syncInFlight=null;}
   })();
@@ -1202,16 +1202,16 @@ function restoreLiveStreamStatus(){
   return true;
  }
  if(age===null){
-  $("feed-label").textContent="FASTFOREX STREAM · WAITING FOR FIRST TICK";
-  $("feed-pill").textContent="FASTFOREX · WAIT";$("feed-pill").className="pill good";
+  $("feed-label").textContent="SIFTINGIO STREAM · WAITING FOR FIRST TICK";
+  $("feed-pill").textContent="SIFTINGIO · WAIT";$("feed-pill").className="pill good";
   $("feed-detail").textContent="The secure SiftingIO stream is connected for "+selectedSymbol()+", but no tick has arrived yet. Historical candles remain the reference until the first tick.";
  }else if(age<=30){
-  $("feed-label").textContent="LIVE · FASTFOREX";
-  $("feed-pill").textContent="LIVE · FASTFOREX";$("feed-pill").className="pill good";
+  $("feed-label").textContent="LIVE · SIFTINGIO";
+  $("feed-pill").textContent="LIVE · SIFTINGIO";$("feed-pill").className="pill good";
   $("feed-detail").textContent="SiftingIO live stream · "+selectedSymbol()+" · last tick "+age+"s ago. Live bid/ask and ticks are reference data, not broker execution prices.";
  }else{
-  $("feed-label").textContent="FASTFOREX STREAM · NO RECENT TICK";
-  $("feed-pill").textContent="FASTFOREX · IDLE";$("feed-pill").className="pill warn";
+  $("feed-label").textContent="SIFTINGIO STREAM · NO RECENT TICK";
+  $("feed-pill").textContent="SIFTINGIO · IDLE";$("feed-pill").className="pill warn";
   $("feed-detail").textContent="The SiftingIO WebSocket remains connected, but its last tick was "+age+"s ago. The chart is not being described as currently ticking; REST snapshots remain the fallback.";
  }
  return true;
