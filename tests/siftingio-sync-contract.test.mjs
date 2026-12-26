@@ -14,6 +14,7 @@ test("SiftingIO descending history is limited to Forex and commodities", () => {
 test("SiftingIO ascending-only stock and crypto endpoints request a large recent-window page", () => {
   assert.match(syncSource, /url\.searchParams\.set\("limit", String\(descending \? Math\.min\(frame\.size, 2000\) : 2000\)\);/);
   assert.match(syncSource, /const lookbackMs = Math\.max\(frame\.ms \* frame\.size \* 2,/);
+  assert.match(syncSource, /const minimumLookbackMs = spec\.path === "stocks" \? 3 \* 86_400_000 : descending \? 7 \* 86_400_000 : 0;/);
   assert.match(syncSource, /if \(descending\) url\.searchParams\.set\("order", "desc"\);/);
 });
 
