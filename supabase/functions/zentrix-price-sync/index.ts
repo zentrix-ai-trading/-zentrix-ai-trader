@@ -110,8 +110,8 @@ Deno.serve(async (req: Request) => {
     const symbol = String(body?.symbol ?? "").trim().toUpperCase();
     const spec = symbols[symbol];
     if (!spec) return reply({ error: "Symbol not supported by SiftingIO routing.", supported: Object.keys(symbols) }, 400);
-    const requested = Array.isArray(body?.timeframes)
-      ? [...new Set(body.timeframes.map((x: unknown)=>String(x)))]
+    const requested: string[] = Array.isArray(body?.timeframes)
+      ? Array.from(new Set<string>((body.timeframes as unknown[]).map((x: unknown) => String(x))))
       : body?.timeframe ? [String(body.timeframe)] : ["1m","5m","1h"];
     const allowed = [...frames.map(x=>x.timeframe),"4h"];
     const invalid = requested.filter(x=>!allowed.includes(x));
@@ -133,7 +133,7 @@ Deno.serve(async (req: Request) => {
       if (error) throw new Error("Could not inspect " + tf + " cache: " + error.message);
       const age = data?.observed_at ? now-Date.parse(data.observed_at) : Infinity;
       const fresh = Boolean(data && data.quality_status==="valid" && !data.is_delayed &&
-        data.raw_metadata?.closed_candle===true && age>=0 && age<=(freshness[tf]??120000));
+        data.raw_metadata?.closed_candle===true && age>=0 && age<=(freshness[String(tf)]??120000));
       return { timeframe:tf, fresh };
     }));
     if (checks.every(x=>x.fresh)) return reply({ ok:true,cached:true,provider:"SiftingIO",symbol,timeframes:selected });
@@ -159,7 +159,7 @@ Deno.serve(async (req: Request) => {
       }));
       const {error}=await admin.from("market_data").upsert(rows,{onConflict:"source_id,instrument_symbol,timeframe,observed_at"});
       if(error) throw new Error("Database write failed for "+tf+": "+error.message);
-      output[tf]=rows.length;
+      output[String(tf)]=rows.length;
       return {tf,rows};
     }));
     if(stale.includes("4h")){
