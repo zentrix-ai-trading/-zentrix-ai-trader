@@ -4,6 +4,7 @@ declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 const symbols: Record<string,{providerSymbol:string;product:string}> = {};
 for (const s of ["EURUSD","GBPUSD","USDJPY","USDCHF","USDCAD","AUDUSD","NZDUSD","EURJPY","GBPJPY","EURGBP","EURCHF","EURCAD","EURAUD","EURNZD","GBPCHF","GBPCAD","GBPAUD","GBPNZD","AUDJPY","AUDCAD","AUDCHF","AUDNZD","NZDJPY","NZDCAD","NZDCHF","CADJPY","CADCHF","CHFJPY"]) symbols[s]={providerSymbol:s,product:"fx"};
 for (const s of ["XAUUSD","XAGUSD"]) symbols[s]={providerSymbol:s,product:"com"};
+for (const s of ["BTCUSD","ETHUSD"]) symbols[s]={providerSymbol:s,product:"cex"};
 for (const s of ["QQQ","SPY","DIA","AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","AMD"]) symbols[s]={providerSymbol:s,product:"us"};
 
 function json(data:unknown,status=200){return new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});}
