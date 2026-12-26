@@ -509,13 +509,13 @@ Deno.serve(async (req: Request) => {
     const openRouterConfigured = body?.skip_ai !== true && Boolean(Deno.env.get("OPENROUTER_API_KEY"));
 
 
-    // FastFOREX is the single configured FX/metals market-data source.
-    // Do not silently fall back to any legacy market-data provider.
-    const fastForexPriceSource = await admin.from("data_sources")
+    // SiftingIO is the single configured reference source for FX, commodities and US equities.
+    // Crypto analysis is built client-side from Binance; never substitute aggregated crypto here.
+    const siftingPriceSource = await admin.from("data_sources")
       .select("id,provider,status,terms_verified,last_success_at")
-      .eq("provider", "fastFOREX").eq("data_category", "price").maybeSingle();
-    if (fastForexPriceSource.error) throw new Error(fastForexPriceSource.error.message);
-    const sourceRecord = fastForexPriceSource.data;
+      .eq("provider", "SiftingIO").eq("data_category", "price").maybeSingle();
+    if (siftingPriceSource.error) throw new Error(siftingPriceSource.error.message);
+    const sourceRecord = siftingPriceSource.data;
     const sourceId = sourceRecord?.id ?? "00000000-0000-0000-0000-000000000000";
     const candleQuery = (timeframe: string, limit: number) => admin.from("market_data")
       .select("observed_at,open_price,high_price,low_price,close_price,quality_status,is_delayed,raw_metadata")
