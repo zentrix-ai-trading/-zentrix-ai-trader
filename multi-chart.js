@@ -395,7 +395,7 @@ export function createMultiChartManager({
           panel.statusEl.className = "mc-badge bad";
           panel.statusEl.title = binRes.error || "Binance Public Vision unavailable";
           panel.emptyEl.style.display = "grid";
-          panel.emptyEl.textContent = `Binance ${route.providerSymbols.binance} ${reqTf} unavailable (${binRes.error || "error"}). No FastForex crypto spot substitution.`;
+          panel.emptyEl.textContent = `Binance ${route.providerSymbols.binance} ${reqTf} unavailable (${binRes.error || "error"}). No aggregated-price substitution for Binance venue candles.`;
           renderPanelOverlays(panel);
           if (panel.index === activeIndex) onActiveChange?.(getActiveSnapshot());
           return;
@@ -436,6 +436,7 @@ export function createMultiChartManager({
         .select("observed_at,open_price,high_price,low_price,close_price,quality_status,is_delayed,raw_metadata")
         .eq("instrument_symbol", reqSymbol)
         .eq("timeframe", reqTf)
+        .filter("raw_metadata->>provider_name", "eq", "SiftingIO")
         .order("observed_at", { ascending: false })
         .limit(350);
 
