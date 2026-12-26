@@ -24,7 +24,7 @@ This file is the implementation source of truth for the user-provided ZENTRIX pr
 ### Current verified gaps after the 2026-12-25 audit
 
 - Market data currently stored for only XAUUSD, BTCUSD and EURUSD. XAUUSD and BTCUSD have all seven timeframes; EURUSD currently has only 1m, 5m and 1h. Other selectable symbols are supported by the provider mapping but are not yet populated/verified.
-- The pre-migration Twelve Data candle snapshot is historical only. New feed readiness must be established from SiftingIO sync timestamps and selected-symbol/timeframe candle freshness.
+- SiftingIO is the sole server-side multi-asset reference provider for FX, commodities and US equities; Binance remains the direct crypto primary. Legacy provider sources are retired and historical rows are retained only for audit.
 - The ShowMyTrades economic-calendar source is connected but `terms_verified=false`. Calendar freshness therefore cannot pass the trade gate. Do not change this flag until the source terms and intended use are reviewed.
 - No verified broker specifications, broker bid/ask, executable spread or broker-side risk model are configured. The engine can only produce a WATCH candidate, never an executable trade plan.
 - No historical replay/backtest fixture suite exists yet. The current SMC heuristics still need known-answer fixtures for pivots, BOS/CHoCH, sweeps, FVG mitigation, order blocks and dealing ranges.
