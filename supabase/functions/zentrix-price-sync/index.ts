@@ -66,7 +66,8 @@ async function fetchBars(key: string, symbol: string, spec: {path:string;provide
   // Stocks and crypto are ascending-only: request a bounded recent window and
   // a sufficiently large page so the first page reaches the latest candle.
   const descending = spec.path === "forex" || spec.path === "commodities";
-  const lookbackMs = Math.max(frame.ms * frame.size * 2, spec.path === "stocks" ? 3 * 86_400_000 : 7 * 86_400_000);
+  const minimumLookbackMs = spec.path === "stocks" ? 3 * 86_400_000 : descending ? 7 * 86_400_000 : 0;
+  const lookbackMs = Math.max(frame.ms * frame.size * 2, minimumLookbackMs);
   url.searchParams.set("start", new Date(Date.now() - lookbackMs).toISOString());
   url.searchParams.set("limit", String(descending ? Math.min(frame.size, 2000) : 2000));
   if (descending) url.searchParams.set("order", "desc");
