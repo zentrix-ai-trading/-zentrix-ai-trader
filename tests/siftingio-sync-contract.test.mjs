@@ -6,22 +6,22 @@ const syncSource = readFileSync(new URL("../supabase/functions/zentrix-price-syn
 const routerSource = readFileSync(new URL("../provider-router.js", import.meta.url), "utf8");
 
 test("SiftingIO descending history is limited to Forex and commodities", () => {
-  assert.match(syncSource, /const descending = spec\.path === "forex" \|\| spec\.path === "commodities";/);
-  assert.match(syncSource, /if \(descending\) url\.searchParams\.set\("order", "desc"\);/);
+  assert.ok(syncSource.includes('const descending = spec.path === "forex" || spec.path === "commodities";'));
+  assert.ok(syncSource.includes('if (descending) url.searchParams.set("order", "desc");'));
   assert.equal(syncSource.split('url.searchParams.set("order", "desc");').length - 1, 1);
 });
 
-test("SiftingIO ascending-only stock and crypto endpoints request a large recent-window page", () => {
-  assert.match(syncSource, /url\.searchParams\.set\("limit", String\(descending \? Math\.min\(frame\.size, 2000\) : 2000\)\);/);
-  assert.match(syncSource, /const lookbackMs = Math\.max\(frame\.ms \* frame\.size \* 2,/);
-  assert.match(syncSource, /const minimumLookbackMs = spec\.path === "stocks" \? 3 \* 86_400_000 : descending \? 7 \* 86_400_000 : 0;/);
-  assert.match(syncSource, /if \(descending\) url\.searchParams\.set\("order", "desc"\);/);
+test("SiftingIO applies documented per-market page limits and bounded recent windows", () => {
+  assert.ok(syncSource.includes('const pageLimit = descending ? Math.min(frame.size, 2000) : spec.path === "stocks" ? 1000 : 2000;'));
+  assert.ok(syncSource.includes('url.searchParams.set("limit", String(pageLimit));'));
+  assert.ok(syncSource.includes('const minimumLookbackMs = spec.path === "stocks" ? 2 * 86_400_000 : descending ? 7 * 86_400_000 : 0;'));
+  assert.ok(syncSource.includes('const lookbackMs = Math.max(frame.ms * frame.size * 2, minimumLookbackMs);'));
 });
 
 test("provider routing keeps Binance primary for BTC and ETH and SiftingIO as explicit fallback", () => {
-  assert.match(routerSource, /primaryProvider:"Binance",fallbackProvider:"SiftingIO"/);
-  assert.match(routerSource, /browserDirectRest:true,browserDirectWs:true/);
-  assert.match(routerSource, /quoteBasis:"USDT spot proxy"/);
+  assert.ok(routerSource.includes('primaryProvider:"Binance",fallbackProvider:"SiftingIO"'));
+  assert.ok(routerSource.includes('browserDirectRest:true,browserDirectWs:true'));
+  assert.ok(routerSource.includes('quoteBasis:"USDT spot proxy"'));
 });
 
 test("legacy providers are not referenced by the active provider router or price sync", () => {

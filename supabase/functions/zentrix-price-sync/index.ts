@@ -66,10 +66,13 @@ async function fetchBars(key: string, symbol: string, spec: {path:string;provide
   // Stocks and crypto are ascending-only: request a bounded recent window and
   // a sufficiently large page so the first page reaches the latest candle.
   const descending = spec.path === "forex" || spec.path === "commodities";
-  const minimumLookbackMs = spec.path === "stocks" ? 3 * 86_400_000 : descending ? 7 * 86_400_000 : 0;
+  const minimumLookbackMs = spec.path === "stocks" ? 2 * 86_400_000 : descending ? 7 * 86_400_000 : 0;
   const lookbackMs = Math.max(frame.ms * frame.size * 2, minimumLookbackMs);
   url.searchParams.set("start", new Date(Date.now() - lookbackMs).toISOString());
-  url.searchParams.set("limit", String(descending ? Math.min(frame.size, 2000) : 2000));
+  // SiftingIO stock bars cap at 1,000 rows; crypto bars allow up to 5,000.
+  // Keep the recent stock window below that cap (two regular sessions max).
+  const pageLimit = descending ? Math.min(frame.size, 2000) : spec.path === "stocks" ? 1000 : 2000;
+  url.searchParams.set("limit", String(pageLimit));
   if (descending) url.searchParams.set("order", "desc");
   const response = await fetch(url, {
     headers: { "X-API-Key": key, "Accept": "application/json", "Accept-Encoding": "gzip" },
