@@ -14,7 +14,7 @@ This matrix distinguishes automated checks from work that still requires a real 
 | Chart layout | 1 / 2 / 4 panels | Screenshot at identical symbol, timeframe and candle snapshot |
 | Theme | Dark / light | No clipped labels, unreadable overlays or contrast regressions |
 | Presets | Scalping / intraday / swing / position | Same snapshot and strategy output compared across presets |
-| Providers | Binance crypto; OANDA FX/metals; Twelve Data ETFs | Provider, symbol and quote-basis match chart and analysis |
+| Providers | Binance primary BTC/ETH; SiftingIO FX/commodities/US equities and explicit crypto fallback | Provider, symbol and quote-basis match chart and analysis |
 | Streaming | WebSocket reconnect, stale feed, forming candle | No stale candle represented as live/closed |
 | Analysis | Fresh, partial, stale and missing timeframes | Correct disclosure; no fabricated direction |
 | Drawings | AI plan plus manual drawings | AI layer toggles independently; manual drawings persist |
