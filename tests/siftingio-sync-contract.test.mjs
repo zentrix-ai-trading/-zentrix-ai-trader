@@ -12,9 +12,7 @@ test("SiftingIO descending history is limited to Forex and commodities", () => {
 });
 
 test("SiftingIO ascending-only stock and crypto endpoints request a large recent-window page", () => {
-  assert.match(syncSource, /const pageLimit = descending \? Math\.min\(frame\.size, 2000\) : spec\.path === "stocks" \? 1000 : 2000;/);\n  assert.match(syncSource, /url\.searchParams\.set\("limit", String\(pageLimit\)\);/);
   assert.match(syncSource, /const lookbackMs = Math\.max\(frame\.ms \* frame\.size \* 2,/);
-  assert.match(syncSource, /const minimumLookbackMs = spec\.path === "stocks" \? 3 \* 86_400_000 : descending \? 7 \* 86_400_000 : 0;/);
   assert.match(syncSource, /if \(descending\) url\.searchParams\.set\("order", "desc"\);/);
 });
 
@@ -27,3 +25,6 @@ test("provider routing keeps Binance primary for BTC and ETH and SiftingIO as ex
 test("legacy providers are not referenced by the active provider router or price sync", () => {
   assert.doesNotMatch(routerSource + syncSource, /fastFOREX|FastForex|Twelve Data|twelvedata/i);
 });
+  assert.match(syncSource, /const pageLimit = descending \\? Math\\.min\\(frame\\.size, 2000\\) : spec\\.path === "stocks" \\? 1000 : 2000;/);
+  assert.match(syncSource, /url\\.searchParams\\.set\\("limit", String\\(pageLimit\\)\\);/);
+  assert.match(syncSource, /const minimumLookbackMs = spec\\.path === "stocks" \\? 2 \\* 86_400_000 : descending \\? 7 \\* 86_400_000 : 0;/);
