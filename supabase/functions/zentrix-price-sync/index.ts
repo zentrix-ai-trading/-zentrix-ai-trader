@@ -62,12 +62,14 @@ function aggregate4h(hourBars: any[], now: number) {
 async function fetchBars(key: string, symbol: string, spec: {path:string;providerSymbol:string}, frame: Frame) {
   const url = new URL(`https://api.sifting.io/v1/hist/${spec.path}/${encodeURIComponent(spec.providerSymbol)}/bars`);
   url.searchParams.set("interval", frame.interval);
-  // SiftingIO historical bars require start unless a cursor is supplied.
-  // Use a generous lookback so closed-session gaps do not starve US equity bars.
-  const lookbackMs = spec.path === "stocks" ? Math.max(frame.ms * frame.size * 8, 10 * 86_400_000) : Math.max(frame.ms * frame.size * 2, 7 * 86_400_000);
+  // SiftingIO only supports descending order for Forex and commodities.
+  // Stocks and crypto are ascending-only: request a bounded recent window and
+  // a sufficiently large page so the first page reaches the latest candle.
+  const descending = spec.path === "forex" || spec.path === "commodities";
+  const lookbackMs = Math.max(frame.ms * frame.size * 2, spec.path === "stocks" ? 3 * 86_400_000 : 7 * 86_400_000);
   url.searchParams.set("start", new Date(Date.now() - lookbackMs).toISOString());
-  url.searchParams.set("limit", String(Math.min(frame.size, spec.path === "stocks" ? 1000 : 2000)));
-  url.searchParams.set("order", "desc");
+  url.searchParams.set("limit", String(descending ? Math.min(frame.size, 2000) : 2000));
+  if (descending) url.searchParams.set("order", "desc");
   const response = await fetch(url, {
     headers: { "X-API-Key": key, "Accept": "application/json", "Accept-Encoding": "gzip" },
     signal: AbortSignal.timeout(15_000),
