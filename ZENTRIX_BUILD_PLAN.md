@@ -19,12 +19,12 @@ This file is the implementation source of truth for the user-provided ZENTRIX pr
 - Deterministic multi-timeframe OHLC structure analysis and a separate AI explanation layer.
 - Database tables for market data, data sources, news events, analysis runs, setup checks, trade plans, manual trades, alerts, risk state and journal entries.
 - Chart overlay canvas exists; drawings are hidden by default.
-- Current price provider code includes Twelve Data symbols including XAUUSD, XAGUSD, FX, crypto and ETF proxies.
+- Provider routing is being migrated to Binance primary crypto spot plus SiftingIO reference feeds for FX, commodities, US equities and crypto fallback.
 
 ### Current verified gaps after the 2026-12-25 audit
 
 - Market data currently stored for only XAUUSD, BTCUSD and EURUSD. XAUUSD and BTCUSD have all seven timeframes; EURUSD currently has only 1m, 5m and 1h. Other selectable symbols are supported by the provider mapping but are not yet populated/verified.
-- The latest Twelve Data sync visible in the database was 2026-12-25 06:41 UTC. At the audit, the latest intraday candles were stale; the app must say so and block trade qualification rather than call them live.
+- The pre-migration Twelve Data candle snapshot is historical only. New feed readiness must be established from SiftingIO sync timestamps and selected-symbol/timeframe candle freshness.
 - The ShowMyTrades economic-calendar source is connected but `terms_verified=false`. Calendar freshness therefore cannot pass the trade gate. Do not change this flag until the source terms and intended use are reviewed.
 - No verified broker specifications, broker bid/ask, executable spread or broker-side risk model are configured. The engine can only produce a WATCH candidate, never an executable trade plan.
 - No historical replay/backtest fixture suite exists yet. The current SMC heuristics still need known-answer fixtures for pivots, BOS/CHoCH, sweeps, FVG mitigation, order blocks and dealing ranges.
@@ -33,7 +33,7 @@ This file is the implementation source of truth for the user-provided ZENTRIX pr
 - Voice input and read-aloud are present; continuous voice conversation is not.
 - Six Puter model choices are present and one is selected per request. Multi-model consensus/side-by-side comparison is not implemented.
 - QQQ, SPY and DIA are ETF proxies, not Nasdaq/S&P/Dow futures or index CFD feeds. Do not label them as NQ/ES/YM.
-- Twelve Data is currently used through periodic REST candle snapshots, not a tick-by-tick broker feed. The individual Basic plan is for personal/internal use only; do not expose the market data to public users, customers or clients.
+- Binance is the direct venue feed for BTC/ETH spot; SiftingIO is an aggregated/reference source for FX, commodities and US equities. Neither feed is a broker execution feed. Confirm SiftingIO redistribution rights before enabling external customer display.
 - Supabase security audit now reports one remaining warning: leaked-password protection is disabled. This setting must be enabled in Supabase Auth dashboard; it is not exposed through the available project-management action.
 - No real order execution exists. Manual execution only remains mandatory.
 
