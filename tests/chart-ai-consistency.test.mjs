@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import {
   PROVIDER_ADAPTER_STATUS,
   BINANCE_TIMEFRAME_MAP,
-  OKX_TIMEFRAME_MAP,
   resolveProviderRoute,
   normalizeBinanceKlines,
   buildBinanceKlineStreamUrl,
@@ -137,7 +136,7 @@ test("single Binance MarketDataSnapshot propagates identically across chart, MTF
   assert.equal(drawPromptIntent.params.ratio, 3);
 });
 
-test("assertDataConsistency rejects Binance-vs-FastForex, BTCUSDT-vs-BTC/USD, quote basis, and price divergence", () => {
+test("assertDataConsistency rejects Binance-vs-SiftingIO, BTCUSDT-vs-BTC/USD, quote basis, and price divergence", () => {
   const closed = normalizeBinanceKlines(makeRawBinanceKlines(25, 95000, 900_000), "15m", 1_766_800_000_000).closedCandles;
   const binanceSnap = buildMarketDataSnapshot({
     symbol: "BTCUSD",
@@ -148,12 +147,12 @@ test("assertDataConsistency rejects Binance-vs-FastForex, BTCUSDT-vs-BTC/USD, qu
     closedCandles: closed,
   });
 
-  // Simulated legacy split-brain: Binance chart vs fastFOREX Supabase BTC/USD analysis
-  const legacyFastForexPayload = {
+  // Simulated legacy split-brain: Binance chart vs SiftingIO aggregated BTC/USD analysis
+  const legacySiftingPayload = {
     symbol: "BTCUSD",
     analysis: {
       source_validation: {
-        provider: "fastFOREX",
+        provider: "SiftingIO",
         provider_symbol: "BTC/USD",
         quote_basis: "spot FX/metal reference",
       },
@@ -163,7 +162,7 @@ test("assertDataConsistency rejects Binance-vs-FastForex, BTCUSDT-vs-BTC/USD, qu
     },
   };
 
-  const res = assertDataConsistency(binanceSnap, legacyFastForexPayload);
+  const res = assertDataConsistency(binanceSnap, legacySiftingPayload);
   assert.equal(res.consistent, false);
   assert.ok(res.reasons.some((r) => /Provider mismatch/i.test(r)));
   assert.ok(res.reasons.some((r) => /Quote\/instrument mismatch/i.test(r)));
@@ -175,7 +174,6 @@ test("all 7 timeframes map cleanly to Binance intervals and WS URLs", () => {
   const expected = ["1m", "5m", "15m", "30m", "1h", "4h", "1d"];
   for (const tf of expected) {
     assert.equal(BINANCE_TIMEFRAME_MAP[tf], tf);
-    assert.ok(OKX_TIMEFRAME_MAP[tf], `missing OKX interval for ${tf}`);
     assert.equal(
       buildBinanceKlineStreamUrl("BTCUSD", tf),
       `wss://data-stream.binance.vision/ws/btcusdt@kline_${tf}`
@@ -187,13 +185,13 @@ test("all 7 timeframes map cleanly to Binance intervals and WS URLs", () => {
   }
 });
 
-test("PROVIDER_ADAPTER_STATUS truthfully reports Binance live and OKX unused; FX/gold never route to Binance", () => {
-  assert.equal(PROVIDER_ADAPTER_STATUS.binance_vision.live, true);
-  assert.equal(PROVIDER_ADAPTER_STATUS.okx_public.live, false);
-  assert.equal(PROVIDER_ADAPTER_STATUS.okx_public.role, "unused_normalizer_adapter");
+test("PROVIDER_ADAPTER_STATUS truthfully reports Binance and SiftingIO; FX/gold never route to Binance", () => {
+  assert.equal(PROVIDER_ADAPTER_STATUS.binance.live, true);
+  assert.equal(PROVIDER_ADAPTER_STATUS.siftingio.live, true);
 
   assert.equal(resolveProviderRoute("XAUUSD").providerSymbols.binance, undefined);
   assert.equal(resolveProviderRoute("EURUSD").providerSymbols.binance, undefined);
-  assert.equal(resolveProviderRoute("XAUUSD").browserDirectRest, false);
-  assert.equal(resolveProviderRoute("EURUSD").browserDirectRest, false);
+  assert.equal(resolveProviderRoute("XAUUSD").primaryProvider, "SiftingIO");
+  assert.equal(resolveProviderRoute("EURUSD").primaryProvider, "SiftingIO");
+  assert.equal(resolveProviderRoute("AAPL").primaryProvider, "SiftingIO");
 });
