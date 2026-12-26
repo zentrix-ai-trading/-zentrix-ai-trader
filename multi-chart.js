@@ -78,7 +78,7 @@ export function createMultiChartManager({
     barTimes: [],
     snapshot: null,
     loadGeneration: 0,
-    provider: "fastFOREX",
+    provider: "SiftingIO",
     freshness: "WAITING",
     analysis: null,
     liveCandle: null,
@@ -395,7 +395,7 @@ export function createMultiChartManager({
           panel.statusEl.className = "mc-badge bad";
           panel.statusEl.title = binRes.error || "Binance Public Vision unavailable";
           panel.emptyEl.style.display = "grid";
-          panel.emptyEl.textContent = `Binance ${route.providerSymbols.binance} ${reqTf} unavailable (${binRes.error || "error"}). No FastForex crypto spot substitution.`;
+          panel.emptyEl.textContent = `Binance ${route.providerSymbols.binance} ${reqTf} unavailable (${binRes.error || "error"}). No aggregated-price substitution for Binance venue candles.`;
           renderPanelOverlays(panel);
           if (panel.index === activeIndex) onActiveChange?.(getActiveSnapshot());
           return;
@@ -436,6 +436,7 @@ export function createMultiChartManager({
         .select("observed_at,open_price,high_price,low_price,close_price,quality_status,is_delayed,raw_metadata")
         .eq("instrument_symbol", reqSymbol)
         .eq("timeframe", reqTf)
+        .filter("raw_metadata->>provider_name", "eq", "SiftingIO")
         .order("observed_at", { ascending: false })
         .limit(350);
 
@@ -443,17 +444,17 @@ export function createMultiChartManager({
       if (reqGen !== panel.loadGeneration || panel.symbol !== reqSymbol || panel.timeframe !== reqTf || destroyed) return;
       if (error) throw error;
       const stored = data || [];
-      // FastForex is the only supported FX/metals source. Ignore legacy OANDA
-      // rows so historical cache entries cannot silently override the active feed.
-      panel.provider = "fastFOREX";
-      const filtered = stored.filter((r) => r.raw_metadata?.provider_name === "fastFOREX");
+      // SiftingIO is the authoritative multi-asset reference feed. Filter by
+      // provider metadata so retained legacy rows cannot override current data.
+      panel.provider = "SiftingIO";
+      const filtered = stored.filter((r) => r.raw_metadata?.provider_name === "SiftingIO");
       const { bars: valid, rejected, duplicatesRemoved } = validateClosedCandles(filtered, reqTf);
 
       const snapshot = buildMarketDataSnapshot({
         symbol: reqSymbol,
         timeframe: reqTf,
         provider: panel.provider,
-        providerSymbol: route?.providerSymbols?.fastforex || reqSymbol,
+        providerSymbol: route?.providerSymbols?.siftingio || reqSymbol,
         quoteBasis: route?.quoteBasis || null,
         closedCandles: valid,
         formingCandle: null,
@@ -487,7 +488,7 @@ export function createMultiChartManager({
       panel.priceEl.textContent = formatPrice(snapshot.latestPrice);
 
       const freshState = snapshot.sourceStatus.toUpperCase();
-      const shortProv = "FASTFOREX";
+      const shortProv = "SIFTINGIO";
       panel.freshness = `${shortProv} ${freshState}`;
       panel.statusEl.textContent = `${shortProv} · ${freshState}`;
       panel.statusEl.title = `${panel.provider} · ${snapshot.providerSymbol}${snapshot.quoteBasis ? " · " + snapshot.quoteBasis : ""}${snapshot.lastClosedCandle ? " · last closed " + new Date(snapshot.lastClosedCandle.time * 1000).toISOString() : ""}`;
@@ -628,7 +629,7 @@ export function createMultiChartManager({
       p.lastPrice = p.snapshot.latestPrice;
       p.lastTime = p.snapshot.latestCandleTime;
       p.priceEl.textContent = formatPrice(price);
-      const provTag = p.provider === "Binance" ? "BINANCE" : "FASTFOREX";
+      const provTag = p.provider === "Binance" ? "BINANCE" : "SIFTINGIO";
       p.statusEl.textContent = `LIVE · ${provTag}`;
       p.statusEl.title = `${p.provider} · ${p.snapshot?.providerSymbol || p.symbol}${p.snapshot?.quoteBasis ? " · " + p.snapshot.quoteBasis : ""}`;
       p.statusEl.className = "mc-badge good";
