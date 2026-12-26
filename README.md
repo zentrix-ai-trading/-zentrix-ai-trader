@@ -6,16 +6,19 @@ A mobile-first market-analysis workspace backed by Supabase. ZENTRIX analyses ma
 - Supabase email/password authentication and owner-restricted workspace access.
 - Multi-timeframe market analysis, technical indicators, market-structure evidence and chart annotations.
 - OpenRouter-powered natural-language conversation and analysis explanations.
-- fastFOREX price feed integration, including a live tick stream for supported symbols.
+- Binance public spot market data as the primary BTC/ETH feed.
+- SiftingIO as the server-side reference feed for Forex, commodities, US equities, fundamentals, and aggregated crypto fallback.
 - Economic-calendar ingestion and data-quality / freshness checks.
 - Manual chart drawing tools, saved conversations and an illustrative risk calculator.
 - Explicit manual-execution-only positioning. No broker account is connected and ZENTRIX does not place orders.
 
-## Live data status (checked 26 December 2026)
-- FastForex is deployed as the active FX/spot-metals provider. Its database source remains `not_configured` until the first authenticated candle sync succeeds; the API key and trial-plan entitlement still require a live smoke test.
-- The economic calendar provider is marked connected, but its terms-verification flag is still false. Calendar freshness alone must not be treated as proof of licensing or complete coverage.
-- The latest inspected Supabase snapshot (26 December 2026) contains 12,777 stored candle records and 632 news-event rows. Coverage is partial; counts change as synchronization runs. Coverage is partial: BTCUSD and XAUUSD have all seven configured timeframes; most other listed symbols have only one to five timeframes. A missing or stale timeframe must be reported as unavailable and must not be filled with invented data.
-- Twelve Data has been retired from the active price-feed path. Legacy database helper RPCs are retained but unused pending a separate dependency-cleanup review. No broker execution feed is connected.
+## Live data architecture (migration in progress)
+- Binance Public Vision is the primary BTC/ETH spot source. Its USDT-quoted markets are reference proxies and may differ from USD spot.
+- SiftingIO is the selected server-side source for Forex, spot commodities, US equities and fundamentals. Its WebSocket is authenticated server-side; the browser never receives the API key.
+- SiftingIO aggregated crypto is a fallback only. It is never silently mixed with Binance candles; the source and quote basis are explicitly labelled.
+- Existing `market_data` history and legacy provider rows are retained. New SiftingIO candles use the existing schema and a distinct `source_id` / `provider_name`.
+- A successful deployment is not proof of live feed health. Each symbol/timeframe must pass a fresh REST sync, quote timestamp, WebSocket tick, stale-feed and reconnect check before being marked ready.
+- Historical coverage is instrument- and timeframe-dependent. Missing bars remain unavailable; no synthetic candles are generated.
 
 ## Important limitations
 - The selected data provider is not a broker execution feed. Quotes may differ from a future execution venue.
@@ -49,7 +52,7 @@ node --test tests/*.test.mjs
 Note: All `supabase/functions/*/index.ts` Edge Functions are additionally type-checked by Deno in `.github/workflows/validate.yml`.
 
 ## Recovery & setup notes
-- No database migrations or new secrets are required for the v2 frontend modules; existing Supabase auth, RLS policies, and `OPENROUTER_API_KEY` / fastFOREX / OANDA secrets remain unchanged.
-- Redeploy `supabase/functions/zentrix-analyze` from this branch to apply the updated cursor-aware conversation prompts and OANDA connection readiness check on the server side.
+- Supabase auth, RLS policies and existing market-data rows are preserved. SiftingIO requires the server-side `SIFTINGIO_API_KEY` Edge Function secret; Binance public market data requires no API key.
+- Deploy `zentrix-price-sync`, `zentrix-live-stream` and `zentrix-analyze` from this branch after the provider migration passes validation.
 - Authenticated live-workspace interaction against real Supabase market data should be verified after signing in with the owner account.
 
