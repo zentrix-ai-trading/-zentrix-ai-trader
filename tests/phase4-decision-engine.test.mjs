@@ -6,3 +6,20 @@ test("close opposing hypotheses force wait",()=>assert.equal(evaluateDecision({o
 test("no trigger prevents opportunity classification",()=>assert.equal(evaluateDecision({opportunityAssessment:{hypotheses:{long:h(70,false),short:h(5)}},frames}).state,"WAIT_FOR_CONFIRMATION"));
 test("stale-only data returns insufficient market data",()=>assert.equal(evaluateDecision({opportunityAssessment:{hypotheses:{long:h(80),short:h(0)}},frames:{"1h":{status:"ok",isStale:true}}}).state,"INSUFFICIENT_MARKET_DATA"));
 test("opposing primary structure blocks long opportunity",()=>assert.equal(evaluateDecision({opportunityAssessment:{hypotheses:{long:h(80),short:h(5)}},frames:{...frames,"1h":{status:"ok",isStale:false,direction:"sell"}}}).state,"WAIT_FOR_CONFIRMATION"));
+
+test("stale 1H context cannot override a fresh aligned 4H context",()=>{
+ const mixed={...frames,"1h":{status:"ok",isStale:true,direction:"sell"},"4h":{status:"ok",isStale:false,direction:"buy"}};
+ const r=evaluateDecision({opportunityAssessment:{hypotheses:{long:h(80),short:h(5)}},frames:mixed});
+ assert.equal(r.state,"LONG_OPPORTUNITY");
+});
+
+test("stale active timeframe is ignored when checking whether an entry is late",()=>{
+ const mixed={
+  "15m":{status:"ok",isStale:true,direction:"buy",currentPrice:200,indicators:{volatility:{atr14:1}}},
+  "1h":{status:"ok",isStale:false,direction:"buy",currentPrice:100,indicators:{volatility:{atr14:1}}},
+  "4h":{status:"ok",isStale:false,direction:"buy"}
+ };
+ const setupCandidate={entryMid:100,invalidationConditions:["close below invalidation"]};
+ const r=evaluateDecision({opportunityAssessment:{hypotheses:{long:h(80),short:h(5)}},frames:mixed,activeTimeframe:"15m",setupCandidate});
+ assert.ok(!r.challenges.some((item)=>/late/i.test(item)));
+});
