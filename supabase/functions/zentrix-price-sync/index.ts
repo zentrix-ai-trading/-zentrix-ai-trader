@@ -183,7 +183,8 @@ Deno.serve(async (req: Request) => {
       const summary: Record<string,Record<string,number>> = {};
       const batchMarkets = body?.market ? [String(body.market).trim().toUpperCase()] : Object.keys(symbols);
       if (batchMarkets.some(market => !symbols[market])) return reply({error:"Batch market is not enabled for SiftingIO",supported:Object.keys(symbols)},400);
-      for (const market of batchMarkets) {\n        const spec = symbols[market];
+      for (const market of batchMarkets) {
+        const spec = symbols[market];
         const marketRows: Record<string,any[]> = {};
         summary[market] = {};
         for (const tf of baseTimeframes) {
