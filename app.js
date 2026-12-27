@@ -1366,7 +1366,7 @@ document.addEventListener("visibilitychange",()=>{
   if(Date.now()-lastSyncAt>=AUTO_SYNC_MS)syncMarket(selectedSymbol(),"auto",activeTf);
   else loadChart();
 });
-$("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;liveCandle=null;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));loadUserDrawings();chartHasData=false;const symbol=selectedSymbol(),route=resolveProviderRoute(symbol);const initialLoad=loadChart();if(route?.browserDirectRest&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO"){connectLiveMarketStream();}else{void syncMarket(symbol,"timeframe-change",activeTf);}initialLoad.finally(()=>scheduleChatSave());});
+$("timeframes").addEventListener("click",e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;liveCandle=null;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));loadUserDrawings();chartHasData=false;const symbol=selectedSymbol(),route=resolveProviderRoute(symbol);const initialLoad=loadChart();if(route?.browserDirectRest&&route.primaryProvider==="Binance"){connectLiveMarketStream();}else{void syncMarket(symbol,"timeframe-change",activeTf);}initialLoad.finally(()=>scheduleChatSave());});
 
 function currentTimeframeDrawings(){
  const sym=selectedSymbol();
