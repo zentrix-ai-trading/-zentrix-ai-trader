@@ -1086,3 +1086,29 @@ body{--z-spot-x:50%;--z-spot-y:22%}body::before{will-change:transform,opacity;an
 .mtf-cell.bear b,.mtf-cell.bear span{color:#f87171!important}
 .mtf-cell.bear::before{background:linear-gradient(115deg,transparent 15%,rgba(248,113,113,.24) 48%,transparent 78%)!important}
 .mtf-cell.bull::before{background:linear-gradient(115deg,transparent 15%,rgba(74,222,128,.22) 48%,transparent 78%)!important}
+
+
+/* RANGE-BOUND TEXT CONTRACT — the condition text itself must carry the state,
+   not rely on the surrounding cell/badge shadow to communicate it. */
+.mtf-cell.range-bound:not(.bull):not(.bear) b,
+.mtf-cell.range-bound:not(.bull):not(.bear) span{
+ color:#fbbf24!important;
+ -webkit-text-fill-color:#fbbf24!important;
+ text-shadow:0 0 7px rgba(251,191,36,.42)!important;
+ font-weight:800!important;
+}
+.mtf-cell.range-bound.bull b,.mtf-cell.range-bound.bull span{
+ color:#4ade80!important;-webkit-text-fill-color:#4ade80!important;
+ text-shadow:0 0 7px rgba(74,222,128,.42)!important;font-weight:800!important;
+}
+.mtf-cell.range-bound.bear b,.mtf-cell.range-bound.bear span{
+ color:#f87171!important;-webkit-text-fill-color:#f87171!important;
+ text-shadow:0 0 7px rgba(248,113,113,.42)!important;font-weight:800!important;
+}
+#chart-condition-badge.range-bound{
+ font-weight:900!important;letter-spacing:.075em!important;
+ -webkit-text-fill-color:currentColor!important;
+}
+#chart-condition-badge.range-bound.warn{color:#fbbf24!important;text-shadow:0 0 8px rgba(251,191,36,.48)!important}
+#chart-condition-badge.range-bound.bad{color:#f87171!important;text-shadow:0 0 8px rgba(248,113,113,.48)!important}
+#chart-condition-badge.range-bound.good{color:#4ade80!important;text-shadow:0 0 8px rgba(74,222,128,.48)!important}
