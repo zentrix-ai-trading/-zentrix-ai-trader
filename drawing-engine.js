@@ -267,7 +267,7 @@ export function renderOverlays({
         const xs = Math.max(0, Math.min(pw - 12, x1));
         ctx.strokeStyle = cl;
         ctx.globalAlpha = d.status === "swept" ? 0.45 : t === "range" ? 0.62 : 0.88;
-        ctx.setLineDash(t === "inducement" ? [2, 4] : t === "liquidity" ? [4, 3] : [7, 4]);
+        ctx.setLineDash([]);
         ctx.beginPath();
         ctx.moveTo(xs, y);
         ctx.lineTo(xs + (pw - xs) * prog, y);
@@ -291,7 +291,7 @@ export function renderOverlays({
         const ex = Math.min(pw, x2);
         ctx.strokeStyle = cl;
         ctx.lineWidth = isHovered ? 2.2 : 1.4;
-        ctx.setLineDash(d.event === "CHoCH" ? [] : [5, 3]);
+        ctx.setLineDash([]);
         ctx.beginPath();
         ctx.moveTo(sx, y);
         ctx.lineTo(sx + (ex - sx) * prog, y);
@@ -370,7 +370,7 @@ export function renderOverlays({
         const ey = y1 + (y2 - y1) * prog;
         ctx.strokeStyle = cl;
         ctx.lineWidth = isHovered ? 2.2 : 1.35;
-        ctx.setLineDash([6, 3]);
+        ctx.setLineDash([]);
         ctx.beginPath();
         ctx.moveTo(x1, y1);
         ctx.lineTo(ex, ey);
@@ -398,7 +398,7 @@ export function renderOverlays({
         ctx.strokeStyle = cl;
         ctx.globalAlpha = 0.72;
         ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 4]);
+        ctx.setLineDash([]);
         ctx.beginPath();
         ctx.moveTo(x1, y1);
         ctx.lineTo(ex, ey);
@@ -433,9 +433,7 @@ export function renderOverlays({
         const directionFill = isLong ? "#22c55e24" : "#ef444424";
         ctx.fillStyle = directionFill;
         ctx.fillRect(left, Math.min(yEntry, yTP), ww, Math.max(2, Math.abs(yTP - yEntry)));
-        ctx.strokeStyle = directionColor;
-        ctx.lineWidth = isHovered ? 2.0 : 1.15;
-        ctx.strokeRect(left, Math.min(yEntry, yTP), ww, Math.max(2, Math.abs(yTP - yEntry)));
+
         // Risk zone (muted crimson)
         ctx.fillStyle = "#ef777724";
         ctx.fillRect(left, Math.min(yEntry, ySL), ww, Math.max(2, Math.abs(ySL - yEntry)));
@@ -509,7 +507,7 @@ export function renderOverlays({
     ctx.lineWidth = d.id === selectedUserDrawingId ? 2.2 : 1.5;
 
     if (d.type === "horizontal") {
-      ctx.setLineDash([6, 4]);
+      ctx.setLineDash([]);
       ctx.beginPath();
       ctx.moveTo(0, y1);
       ctx.lineTo(pw, y1);
@@ -532,7 +530,7 @@ export function renderOverlays({
       ctx.stroke();
       if (pr >= 1) drawArrowHead(ctx, x1, y1, ex, ey, 9);
     } else if (d.type === "vertical") {
-      ctx.setLineDash([5, 4]);
+      ctx.setLineDash([]);
       ctx.beginPath();
       ctx.moveTo(x1, 0);
       ctx.lineTo(x1, height);
