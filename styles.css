@@ -785,3 +785,32 @@ html,body{background:#070a09}body{font-family:var(--z-ui);background:radial-grad
 .fundamental-section pre{max-height:230px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#d3e4d7;font:9px/1.55 'DM Mono',monospace;margin:8px 0 0}
 .fundamentals-footnote{grid-column:1/-1;color:#8fa496;font:8px/1.5 'DM Mono',monospace;margin:0}
 @media(max-width:900px){.fundamentals-content{grid-template-columns:1fr}}
+
+
+/* ZENTRIX LUXURY EMERALD / OBSIDIAN BRAND SKIN — inspired by the supplied logo reference */
+:root{color-scheme:dark;--bg:#000;--panel:#050505;--panel2:#0a0a0a;--line:rgba(255,255,255,.08);--text:#f3f6f4;--muted:#7a8a82;--cyan:#10b981;--blue:#34d399;--amber:#a7f3d0;--red:#ff8585;--z-green:#10b981;--z-green-soft:#a7f3d0;--z-muted:#7a8a82;--z-ui:'Inter',Manrope,system-ui,sans-serif;--z-display:'Inter',Manrope,system-ui,sans-serif}
+body{background-color:#000;background-image:radial-gradient(ellipse at 12% 0%,rgba(6,78,59,.28),transparent 42%),radial-gradient(ellipse at 88% 20%,rgba(3,46,32,.12),transparent 38%);color:#f3f6f4;font-family:Inter,Manrope,system-ui,sans-serif}
+body::before{content:'';position:fixed;inset:-18% auto auto -14%;width:75vw;height:75vh;background:radial-gradient(ellipse at 20% 20%,rgba(6,78,59,.2),rgba(3,46,32,.1) 38%,transparent 72%);pointer-events:none;z-index:-1;animation:zentrixEmeraldAmbient 10s ease-in-out infinite alternate}
+@keyframes zentrixEmeraldAmbient{from{opacity:.72;transform:scale(1)}to{opacity:1;transform:scale(1.06) translate(1.5%,1.5%)}}
+.topbar{border-bottom-color:rgba(255,255,255,.06)}
+.brand-mark,.ai-mark{background:linear-gradient(145deg,#0a0a0a,#020202);border:1px solid rgba(16,185,129,.55);color:#a7f3d0;box-shadow:inset 0 1px rgba(255,255,255,.08),0 0 24px rgba(16,185,129,.18);}
+.brand-mark{font-family:Inter,system-ui,sans-serif;font-weight:800;font-style:italic;letter-spacing:-.12em;text-shadow:0 0 12px rgba(52,211,153,.4)}
+.brand-mark::before{border-color:rgba(167,243,208,.25)}
+.brand-mark::after{background:linear-gradient(90deg,transparent,#34d399,transparent)}
+.auth-card,.panel,.glass-panel{background:linear-gradient(155deg,#0a0a0a,#050505);border:1px solid rgba(255,255,255,.08);box-shadow:inset 0 1px rgba(255,255,255,.07),0 24px 70px rgba(0,0,0,.7)}
+.chart-panel,.analyst-panel,.signal-journal,.calculator-panel,.status-panel{background:#050505;border-color:rgba(255,255,255,.08);box-shadow:inset 0 1px rgba(255,255,255,.06),0 18px 60px rgba(0,0,0,.65)}
+.button,.terminal-toolbar select{background:#0a0a0a;border-color:rgba(255,255,255,.08);color:#7a8a82;box-shadow:inset 0 1px rgba(255,255,255,.06);transition:transform .25s cubic-bezier(.22,1,.36,1),border-color .25s,color .25s,box-shadow .25s}
+.button:hover{border-color:rgba(16,185,129,.42);color:#f3f6f4;transform:translateY(-1px);box-shadow:inset 0 1px rgba(255,255,255,.07),0 6px 18px -6px rgba(10,124,90,.4)}
+.button.primary,.chat-control-row .analyse-button{background:linear-gradient(135deg,#032e20,#065f46);border-color:rgba(16,185,129,.48);color:#f3f6f4;box-shadow:inset 0 1px rgba(255,255,255,.14),0 6px 20px -4px rgba(3,46,32,.8);}
+.button.primary:hover,.chat-control-row .analyse-button:hover{border-color:rgba(52,211,153,.78);box-shadow:inset 0 1px rgba(255,255,255,.2),0 0 26px -2px rgba(16,185,129,.4),0 8px 22px rgba(0,0,0,.7)}
+.button.secondary,.button.ghost{background:#0a0a0a;border-color:rgba(255,255,255,.08);color:#9ba995}
+.timeframes button.active,.analysis-modes button.active,.analysis-modes button:hover,.layout-switch button.active,.layer-chip.active,.mtf-cell.is-active{background:linear-gradient(180deg,rgba(6,78,59,.52),rgba(3,46,32,.4));border-color:rgba(16,185,129,.55);color:#fff;box-shadow:inset 0 1px rgba(16,185,129,.25),0 0 18px -4px rgba(16,185,129,.25)}
+.analysis-modes button,.drawing-toolbar button,.layer-chip,.mtf-cell,.cursor-hud,.chat-form,.chat-message.assistant,.journal-item,.fundamental-section{background:#0a0a0a;border-color:rgba(255,255,255,.08)}
+.analysis-modes button:hover,.drawing-toolbar button:hover,.layer-chip:hover,.mtf-cell:hover{border-color:rgba(16,185,129,.42);color:#f3f6f4}
+.chat-form:focus-within{border-color:rgba(16,185,129,.6);box-shadow:0 0 0 2px rgba(16,185,129,.12),0 8px 30px #0005}
+.chat-message.user{background:linear-gradient(145deg,#092318,#07150d);border-color:#174a31}.chat-message.assistant{background:#090d0b;border-color:#203329}
+.eyebrow,.principle b,.hero-copy h1 span,.chart-price,.chart-title>div>span:first-child,.analyst-heading h2,.welcome-icon{color:#a7f3d0}
+.live-dot,.status-dot{background:#10b981;box-shadow:0 0 10px rgba(16,185,129,.85)}
+.pill.good{color:#a7f3d0;border-color:rgba(16,185,129,.4)}
+#chart,.mc-panel,.mc-chart-host{background:#050805}.mc-panel{border-color:#203329}.mc-head{background:#0a0a0a;border-color:#203329}
+@media(prefers-reduced-motion:reduce){body::before,.brand-mark,.live-dot{animation:none!important}}
