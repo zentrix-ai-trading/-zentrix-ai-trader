@@ -61,6 +61,36 @@ function rememberChartSnapshot(symbol,timeframe,provider,snapshot){
  chartSnapshotCache.set(key,{provider,snapshot,storedAt:Date.now()});
  while(chartSnapshotCache.size>24)chartSnapshotCache.delete(chartSnapshotCache.keys().next().value);
 }
+let chartPrewarmGeneration=0;
+function prewarmAdjacentChartSnapshots(activeSymbol,timeframe){
+ const generation=++chartPrewarmGeneration;
+ const select=$("symbol");
+ if(!select||!currentSession)return;
+ const options=[...select.options].map(o=>o.value).filter(Boolean);
+ const index=options.indexOf(activeSymbol);
+ const candidates=[options[index+1],options[index-1]].filter((symbol,i,arr)=>symbol&&symbol!==activeSymbol&&arr.indexOf(symbol)===i);
+ const warm=async symbol=>{
+  if(generation!==chartPrewarmGeneration||chartSnapshotCache.has(symbol+"|"+timeframe))return;
+  const route=resolveProviderRoute(symbol);
+  if(!route||route.primaryProvider!=="SiftingIO")return;
+  try{
+   const {data,error}=await supabase.from("market_data")
+    .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
+    .eq("instrument_symbol",symbol).eq("timeframe",timeframe)
+    .filter("raw_metadata->>provider_name","eq","SiftingIO")
+    .order("observed_at",{ascending:false}).limit(350);
+   if(generation!==chartPrewarmGeneration||error||!data?.length)return;
+   const validated=validateClosedCandles(data,timeframe);
+   if(!validated.bars.length)return;
+   const snapshot=buildMarketDataSnapshot({symbol,timeframe,provider:"SiftingIO",providerSymbol:route.providerSymbols.siftingio,quoteBasis:route.quoteBasis,closedCandles:validated.bars,rejectedCount:validated.rejected.length,duplicatesRemoved:validated.duplicatesRemoved});
+   if(snapshot.barCount)rememberChartSnapshot(symbol,timeframe,"SiftingIO",snapshot);
+   console.debug("[ZENTRIX chart-prewarm]",{symbol,timeframe,provider:"SiftingIO",bars:snapshot.barCount,cacheReady:Boolean(snapshot.barCount)});
+  }catch(error){console.debug("[ZENTRIX chart-prewarm] skipped",symbol,error?.message||error);}
+ };
+ const schedule=window.requestIdleCallback||((fn)=>setTimeout(fn,250));
+ candidates.forEach(symbol=>schedule(()=>{if(generation===chartPrewarmGeneration)void warm(symbol);},{timeout:1800}));
+}
+
 function renderCachedChartSnapshot(symbol,timeframe,route){
  const entry=chartSnapshotCache.get(symbol+"|"+timeframe);
  if(!entry?.snapshot?.closedCandles?.length||!candleSeries)return false;
@@ -1162,6 +1192,8 @@ async function loadChart(){
   evaluateTrackedSetups(symbol,last,activeSnapshot.isFresh);
   updateAIContextPill();
   restoreLiveStreamStatus();
+  logChartSwitchStage("rendered",{cacheHit:hadCachedSnapshot,provider:"SiftingIO",bars:activeSnapshot.barCount});
+  prewarmAdjacentChartSnapshots(symbol,tf);
 }
 async function syncMarket(symbol,reason="manual",timeframe=null){
   if(!currentSession)return;
