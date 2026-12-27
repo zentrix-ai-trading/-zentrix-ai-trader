@@ -575,7 +575,14 @@ export function detectLiquidityPools(bars, pivots, eqTolerance, atrValue = null)
   }).filter((value) => Number.isFinite(value) && value > 0);
   const estimatedAtr = recentRanges.length ? recentRanges.reduce((sum, value) => sum + value, 0) / recentRanges.length : lastPrice * 0.001;
   const volatilityUnit = Number.isFinite(atr) && atr > 0 ? atr : estimatedAtr;
-  const tolerance = Math.max(Number(eqTolerance) || 0, volatilityUnit * 0.025, lastPrice * 0.000001);
+  // Generic swing labels use a broad tolerance; liquidity clustering needs a
+  // tighter volatility-scaled band or unrelated highs/lows become one pool.
+  const suppliedTolerance = Number(eqTolerance) || volatilityUnit * 0.1;
+  const tolerance = Math.max(
+    Math.min(suppliedTolerance, volatilityUnit * 0.12),
+    volatilityUnit * 0.05,
+    lastPrice * 0.00001
+  );
   const candidates = [];
 
   const assess = (side, group, kind) => {
@@ -615,7 +622,7 @@ export function detectLiquidityPools(bars, pivots, eqTolerance, atrValue = null)
       score: roundPrice(score, 2),
       startTime: firstTime,
       status: "active",
-      distancePct: roundPrice(((level - lastPrice) / lastPrice) * 100, 3),
+      distancePct: roundPrice((Math.abs(level - lastPrice) / lastPrice) * 100, 3),
       distanceAtr: roundPrice(distanceAtr, 2),
       evidence: `${touches > 1 ? touches + " confirmed equal swing points" : "one confirmed swing point with clear displacement"} form an untouched ${side === "BSL" ? "buy-side" : "sell-side"} liquidity pool ${roundPrice(distanceAtr, 2)} ATR from price; no later wick sweep or candle-close acceptance through the level is present.`,
     });
@@ -640,12 +647,16 @@ export function detectLiquidityPools(bars, pivots, eqTolerance, atrValue = null)
   collectClusters((pivots.highs || []).slice(-10), "BSL");
   collectClusters((pivots.lows || []).slice(-10), "SSL");
 
-  // A single swing is admitted only when it is confirmed, untouched and has
-  // moved at least 0.35 ATR away from price; duplicate cluster levels are skipped.
-  for (const [side, pivot] of [["BSL", pivots.highs?.at(-1)], ["SSL", pivots.lows?.at(-1)]]) {
-    if (!pivot) continue;
-    const alreadyClustered = candidates.some((pool) => pool.side === side && Math.abs(pool.price - pivot.price) <= tolerance * 1.5);
-    if (!alreadyClustered) assess(side, [pivot], side);
+  // A single swing is weaker evidence than an equal-high/low cluster. Inspect
+  // several recent confirmed pivots, newest first, so one invalid latest pivot
+  // does not hide an older untouched pool on that same side.
+  for (const [side, items] of [["BSL", pivots.highs || []], ["SSL", pivots.lows || []]]) {
+    for (const pivot of items.slice(-10).reverse()) {
+      const alreadyRepresented = candidates.some((pool) =>
+        pool.side === side && Math.abs(pool.price - pivot.price) <= tolerance * 1.5
+      );
+      if (!alreadyRepresented) assess(side, [pivot], side);
+    }
   }
 
   // One highest-quality, nearest valid pool per side keeps the chart deliberate.
@@ -1371,6 +1382,35 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
 // Multi-Timeframe Hierarchical Reasoning & Setup Builder
 // ---------------------------------------------------------------------------
 
+/**
+ * Select one strongest, still-active liquidity zone per side across all
+ * available timeframes. Stale frames are excluded; missing sides stay missing
+ * rather than being fabricated.
+ */
+export function selectBestLiquidityDrawings(timeframes = {}) {
+  const selected = { BSL: null, SSL: null };
+  const rank = { BSL: -Infinity, SSL: -Infinity };
+  for (const tf of TIMEFRAME_ORDER) {
+    const frame = timeframes[tf];
+    if (!frame || frame.status !== "ok" || frame.isStale || !Array.isArray(frame.drawings)) continue;
+    const roleBonus = (TIMEFRAME_ROLES[tf]?.weight ?? 0) * 8;
+    const historyBonus = Math.min(1, Math.max(0, Number(frame.barCount) || 0) / 200);
+    for (const drawing of frame.drawings) {
+      if (drawing?.type !== "liquidity_zone" || drawing.status !== "active") continue;
+      const side = drawing.liquiditySide || drawing.side;
+      if (side !== "BSL" && side !== "SSL") continue;
+      const quality = Number(drawing.qualityScore);
+      if (!Number.isFinite(quality)) continue;
+      const candidateRank = quality + roleBonus + historyBonus;
+      if (candidateRank > rank[side]) {
+        rank[side] = candidateRank;
+        selected[side] = { ...drawing, sourceTimeframe: tf, selectionScore: roundPrice(candidateRank, 2) };
+      }
+    }
+  }
+  return selected;
+}
+
 export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
   const analyzedFrames = {};
   const missingFrames = [];
@@ -1388,11 +1428,14 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
     else if (res.isStale) staleFrames.push(tf);
   }
 
-  const pickTf = options.activeTimeframe && analyzedFrames[options.activeTimeframe]?.status === "ok"
-    ? analyzedFrames[options.activeTimeframe]
-    : analyzedFrames["15m"]?.status === "ok" ? analyzedFrames["15m"]
-    : analyzedFrames["1h"]?.status === "ok" ? analyzedFrames["1h"]
-    : Object.values(analyzedFrames).find((f) => f.status === "ok");
+  // The chart's open timeframe is a display preference, not an analysis
+  // priority. Choose the primary analysis frame from the available hierarchy,
+  // preferring fresh data and then the role-weighted timeframe order.
+  const analysisPreference = ["1h", "15m", "4h", "5m", "1d", "30m", "1m"];
+  const pickTf = analysisPreference
+    .map((tf) => analyzedFrames[tf])
+    .find((frame) => frame?.status === "ok" && !frame.isStale)
+    || analysisPreference.map((tf) => analyzedFrames[tf]).find((frame) => frame?.status === "ok");
 
   if (!pickTf) {
     return {
@@ -1754,6 +1797,7 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
       premium_discount_alignment: pdAligned,
     },
     timeframes: analyzedFrames,
+    liquidity_selection: selectBestLiquidityDrawings(analyzedFrames),
     scenario_drawings: scenarioDrawings,
     narrative: narrativeLines.join("\n"),
     generated_at: new Date().toISOString(),

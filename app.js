@@ -6,13 +6,14 @@ import {
   TIMEFRAME_MAX_AGE_MS,
   analyzeTimeframe,
   analyzeMultiTimeframe,
+  selectBestLiquidityDrawings,
   formatPrice,
-} from "./analysis-engine.js?liquidity-zones-20261227b";
+} from "./analysis-engine.js?mtf-liquidity-fix-20261227c";
 import {
   DEFAULT_ENABLED_LAYERS,
   renderOverlays,
   snapTimestampToBar,
-} from "./drawing-engine.js?v=liquidity-zones-20261227b";
+} from "./drawing-engine.js?v=mtf-liquidity-fix-20261227c";
 import {
   SETUP_STATUS_META,
   createSetupRecord,
@@ -1603,7 +1604,20 @@ function currentTimeframeDrawings(){
  const serverDrawings=latestAnalysis&&latestAnalysis.symbol===sym?(latestAnalysis.analysis?.timeframes?.[activeTf]?.drawings||[]):[];
  const actionDrawings=aiActionDrawings.filter(d=>d.symbol===sym&&(!d.timeframe||d.timeframe===activeTf));
  const base=localDrawings.length?localDrawings:serverDrawings;
- return [...base,...scenarioDrawings,...plottedSetupDrawings.filter(d=>!d.timeframe||d.timeframe===activeTf),...actionDrawings];
+ // For an explicit liquidity request, plot the strongest fresh BSL and SSL
+ // independently selected across all available timeframes, not just activeTf.
+ const liquidityRequested=aiOverlaySelection.includes("liquidity")||overlayFilter==="liquidity";
+ const allFrames=localMtfAnalysis?.symbol===sym
+   ? localMtfAnalysis.timeframes
+   : latestAnalysis?.symbol===sym ? latestAnalysis.analysis?.timeframes : null;
+ const selectedLiquidity=liquidityRequested
+   ? Object.values(localMtfAnalysis?.symbol===sym&&localMtfAnalysis.liquidity_selection
+       ? localMtfAnalysis.liquidity_selection
+       : selectBestLiquidityDrawings(allFrames||{})).filter(Boolean)
+   : [];
+ const merged=new Map();
+ [...base,...selectedLiquidity].forEach(d=>{if(d?.id)merged.set(d.id,d);});
+ return [...merged.values(),...scenarioDrawings,...plottedSetupDrawings.filter(d=>!d.timeframe||d.timeframe===activeTf),...actionDrawings];
 }
 function buildAIStructureDrawings(){
  aiStructureDrawings=[];
@@ -1686,6 +1700,9 @@ function overlayFollowup(prompt){
  const show=/\b(show|draw|mark|display)\b/.test(p),why=/\b(why|explain|what does|what is the reason)\b/.test(p),hide=/\b(hide|remove|clear|turn off)\b/.test(p);
  const structures=/\b(structure|structures|important levels|chart levels)\b/.test(p);
  const ob=/\b(order block|ob)\b/.test(p),fvg=/\b(fvg|fair value gap)\b/.test(p),liq=/\b(liquidity|swing high|swing low|eqh|eql|equal high|equal low)\b/.test(p),ind=/\binducement\b/.test(p),pd=/\b(premium|discount|equilibrium)\b/.test(p),ev=/\b(bos|choch|mss|sweep)\b/.test(p),sr=/\b(support|resistance|s\/r|trendline|trend line)\b/.test(p),bear=/\b(bearish|sell)\b/.test(p),bull=/\b(bullish|buy)\b/.test(p);
+ // Liquidity requires multi-timeframe selection; do not let this local
+ // display-only shortcut silently restrict analysis to the open chart frame.
+ if(liq&&show)return false;
  if(!(show||why||hide)||!(structures||ob||fvg||liq||ind||pd||ev||sr||/\ball\b/.test(p)))return false;
  if(hide){
   const nextFilter=ob?"not_order_block":fvg?"not_fvg":liq?"not_liquidity":"all";
@@ -1791,6 +1808,7 @@ function renderAnalysis(d){
 }
 function isMarketAnalysisPrompt(prompt){
   return /\b(?:analy[sz]e|analysis|scan|read (?:the )?(?:chart|market)|full (?:market )?analysis|do (?:a )?(?:full )?analysis|chart analysis|scalp(?:ing)? setup|market structure|current structure|current market|market update|market outlook|trade setup|setup candidate|buy signal|sell signal|trading signal|give me a trade|find a trade|entry now|current price|live price|what is xauusd doing|what is btc doing)\b/i.test(prompt)
+    || /\b(?:show|draw|mark|plot|display)\b.{0,70}\b(?:liquidity|bsl|ssl|buy[- ]side|sell[- ]side)\b/i.test(prompt)
     || /\b(?:draw|mark|plot)\b.{0,35}\b(?:important\s+)?structure\b/i.test(prompt)
     || /\b(?:what(?:'s| is)?\s+(?:going on|happening|developing)\s+(?:in|with|to)\s+(?:the\s+)?(?:gold|silver|forex|crypto|nasdaq|dow|oil|bitcoin|ethereum|xauusd|xau\/usd|eurusd|gbpusd|usdjpy))\b/i.test(prompt)
     || /\b(?:how(?:'s| is)\s+(?:gold|silver|xauusd|bitcoin|nasdaq|the market)\s+(?:doing|moving|looking))\b/i.test(prompt)
@@ -1866,7 +1884,8 @@ async function runAnalysis(prompt){
   const analysisRequestPrompt=chartActionFollowup?"Continue the previous chart analysis for "+symbol+". Reassess the current evidence and respond to this follow-up without adding unrelated chart annotations. User request: "+prompt:effectivePrompt;
  const wantsExplicitSMC=/\b(ict|smc|smart money|inner circle trader|liquidity sweep|order block|fvg|fair value gap|bos|mss|premium discount)\b/i.test(effectivePrompt);
  const methodology=/\b(fibonacci|fib retracement|elliott|harmonic|wyckoff|volume profile|vwap|moving average|ema|rsi|macd|adx|atr|bollinger|donchian|breakout|mean reversion|momentum|trend following|price action|trendline|trend analysis|scalping|swing trading)\b/i.test(effectivePrompt);
- const wantsChartDraw=/\b(draw|mark|plot|annotate|show on (?:the )?chart|put on (?:the )?chart)\b/i.test(effectivePrompt);
+ const wantsChartDraw=/\b(draw|mark|plot|annotate|show on (?:the )?chart|put on (?:the )?chart)\b/i.test(effectivePrompt)
+   || /\b(?:show|draw|mark|plot|display)\b.{0,70}\b(?:liquidity|bsl|ssl|buy[- ]side|sell[- ]side)\b/i.test(effectivePrompt);
  const explicitTradeDecision=/\b(?:should i (?:buy|sell|enter|trade)|trade plan|trade setup|setup candidate|buy signal|sell signal|buy candidate|sell candidate|entry (?:plan|level|price)|stop loss|take profit|long or short|go long|go short|enter (?:long|short)|is this a good trade|find (?:me )?a trade|trade opportunity|where (?:should|would) i enter)\b/i.test(effectivePrompt);
  const useStructuralTradeGate=wantsExplicitSMC;
  const analysisMethod=wantsExplicitSMC?"ICT/SMC (explicitly requested)":methodology?"User-requested method (use only evidence available)": "Adaptive price-action analysis (choose relevant evidence; do not force ICT/SMC)";
