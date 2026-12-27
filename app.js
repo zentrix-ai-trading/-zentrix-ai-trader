@@ -53,6 +53,43 @@ let cursorState=null, pinnedCursor=null, multiChart=null, setupFilter="all", plo
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const tfSeconds={...TIMEFRAME_SECONDS};
 const tfMaxAgeMs={...TIMEFRAME_MAX_AGE_MS};
+const chartSnapshotCache=new Map();
+function rememberChartSnapshot(symbol,timeframe,provider,snapshot){
+ if(!snapshot?.barCount)return;
+ const key=symbol+"|"+timeframe;
+ chartSnapshotCache.delete(key);
+ chartSnapshotCache.set(key,{provider,snapshot,storedAt:Date.now()});
+ while(chartSnapshotCache.size>24)chartSnapshotCache.delete(chartSnapshotCache.keys().next().value);
+}
+function renderCachedChartSnapshot(symbol,timeframe){
+ const entry=chartSnapshotCache.get(symbol+"|"+timeframe);
+ if(!entry?.snapshot?.closedCandles?.length||!candleSeries)return false;
+ const previousHasData=chartHasData,old=entry.snapshot;
+ const snapshot=buildMarketDataSnapshot({
+  symbol,timeframe,provider:entry.provider,providerSymbol:old.providerSymbol,
+  quoteBasis:old.quoteBasis,closedCandles:old.closedCandles,
+  formingCandle:entry.provider==="Binance"?old.formingCandle:null
+ });
+ if(!snapshot.barCount)return false;
+ activeChartProvider=entry.provider;activeSnapshot=snapshot;
+ const series=snapshot.chartCandles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
+ candleSeries.setData(series);barTimes=series.map(b=>b.time);currentBars=snapshot.closedCandles;
+ liveCandle=snapshot.formingCandle;mtfBarsCache[symbol+":"+timeframe]=currentBars.slice(-180);
+ runLocalAnalysisForActiveChart(false);
+ if(!previousHasData)chart.timeScale().fitContent();
+ chartHasData=true;liveChartContext=symbol+"|"+timeframe;
+ $("chart-symbol").textContent=symbol+" · "+(snapshot.providerSymbol||symbol);
+ $("chart-price").textContent=Number(snapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
+ $("chart-time").textContent="CACHED SNAPSHOT · "+new Date((snapshot.latestCandleTime+(tfSeconds[timeframe]||60))*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
+ $("chart-meta").textContent=tfLabels[timeframe]+" · "+entry.provider+" · "+snapshot.barCount+" cached candles · revalidating";
+ $("chart-empty").style.display="none";
+ $("feed-pill").textContent="CACHE · VERIFYING";$("feed-pill").className="pill warn";
+ $("feed-label").textContent="CACHED SNAPSHOT · REVALIDATING";
+ $("feed-detail").textContent="Showing previously validated "+entry.provider+" candles immediately while ZENTRIX checks the latest stored/provider data. Cached prices are not represented as a live feed.";
+ updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();updateAIContextPill();
+ return true;
+}
+
 function kolkataDate(time,withDate=true){
  const ms=typeof time==="number"?time*1000:time&&typeof time==="object"?Date.UTC(time.year,time.month-1,time.day):NaN;
  if(!Number.isFinite(ms))return "";
@@ -965,6 +1002,7 @@ async function loadChart(){
   liveChartContext=null;
   if(!chart)initChart();
   if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
+  const hadCachedSnapshot=renderCachedChartSnapshot(symbol,tf);
   if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
     activeChartProvider="Binance";
     $("chart-symbol").textContent=symbol+" · "+route.providerSymbols.binance;
@@ -994,6 +1032,7 @@ async function loadChart(){
               if(validated.bars.length){
                 activeChartProvider="SiftingIO";
                 activeSnapshot=buildMarketDataSnapshot({symbol,timeframe:tf,provider:"SiftingIO",providerSymbol:route.providerSymbols.siftingio,quoteBasis:"aggregated USD crypto reference (SiftingIO fallback)",closedCandles:validated.bars,rejectedCount:validated.rejected.length,duplicatesRemoved:validated.duplicatesRemoved});
+                rememberChartSnapshot(symbol,tf,"SiftingIO",activeSnapshot);
                 if(!activeSnapshot.isFresh)throw new Error("SiftingIO crypto fallback candles are stale; refusing to present them as current market data.");
                 const fallbackSeries=activeSnapshot.chartCandles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
                 candleSeries.setData(fallbackSeries);barTimes=fallbackSeries.map(b=>b.time);currentBars=activeSnapshot.closedCandles;
@@ -1033,6 +1072,7 @@ async function loadChart(){
       liveTick:null,
       rejectedCount:binRes.rejected,
     });
+    rememberChartSnapshot(symbol,tf,"Binance",activeSnapshot);
     const series=activeSnapshot.chartCandles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
     candleSeries.setData(series);
     barTimes=series.map(b=>b.time);
@@ -1085,7 +1125,9 @@ async function loadChart(){
     rejectedCount:rejected.length,
     duplicatesRemoved,
   });
+  rememberChartSnapshot(symbol,tf,"SiftingIO",activeSnapshot);
   if(!activeSnapshot.barCount){
+    if(hadCachedSnapshot){$("chart-meta").textContent=tfLabels[tf]+" · "+activeChartProvider+" · cached candles retained; no newer stored candles";$("feed-label").textContent="CACHED DATA · PROVIDER REFRESH PENDING";$("feed-detail").textContent="No newer stored candles were returned. The previously validated chart remains visible with its original timestamps; it is not being described as live.";restoreLiveStreamStatus();return;}
     candleSeries.setData([]);barTimes=[];currentBars=[];localMtfAnalysis=null;updateMtfMatrixUI(null);
     const line=$("candle-clock-line");if(line)line.style.display="none";$("candle-clock-price").textContent="—";
     drawChartOverlays();chartHasData=false;liveChartContext=symbol+"|"+tf;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";
