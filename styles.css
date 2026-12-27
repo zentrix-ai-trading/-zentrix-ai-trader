@@ -1004,3 +1004,7 @@ body{--z-spot-x:50%;--z-spot-y:22%}body::before{will-change:transform,opacity;an
 @keyframes m3MarketRowIn{to{opacity:1;transform:translateY(0)}}
 @media(max-width:600px){.market-picker{min-width:170px;max-width:calc(100vw - 140px)}.market-picker-trigger{min-height:40px;padding:6px 11px!important}.market-picker-current strong{font-size:11px}.market-picker-modal{width:calc(100vw - 24px);max-height:80vh}.market-picker-head{padding:20px 20px 16px}.market-picker-option{padding:16px 20px!important}}
 @media(prefers-reduced-motion:reduce){.market-picker-scrim,.market-picker-modal,.market-picker-option,.market-picker-radio span,.market-picker-caret{animation:none!important;transition:none!important}.market-picker.open .market-picker-option{opacity:1;transform:none}}
+
+/* Market pair chooser must render above every chart, terminal and app stacking layer. */
+.market-picker-scrim.open{position:fixed!important;inset:0!important;z-index:2147483646!important;display:block!important;pointer-events:auto!important}
+.market-picker-modal.open{position:fixed!important;z-index:2147483647!important;pointer-events:auto!important}
