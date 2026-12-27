@@ -1180,16 +1180,16 @@ body{--z-spot-x:50%;--z-spot-y:22%}body::before{will-change:transform,opacity;an
 }
 
 
-/* Instrument identity in the chart's upper-left header.
-   The ticker and readable instrument name are updated from the selected market,
-   so all nine market choices keep their own identity. */
-.chart-instrument-heading{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0}
-.chart-instrument-heading #chart-symbol{display:block;font:700 13px var(--z-display,Manrope,sans-serif);letter-spacing:.035em;color:#a7f3d0}
-.chart-instrument-heading #chart-instrument-name{display:block;font:600 12px var(--z-ui,Manrope,sans-serif);letter-spacing:.005em;line-height:1.3;color:#edf7ef}
-.chart-instrument-heading #chart-meta{display:block;margin-top:1px;font:500 8px 'DM Mono',monospace;letter-spacing:.025em;color:#8ea395}
+/* Instrument identity is overlaid inside the candlestick canvas, like TradingView. */
+#chart .chart-instrument-overlay{
+ position:absolute;z-index:30;top:12px;left:14px;max-width:calc(100% - 100px);
+ pointer-events:none;display:flex;align-items:flex-start;
+}
+#chart .chart-instrument-overlay #chart-instrument-name{
+ display:block;color:#e5eee8;font:600 13px/1.35 var(--z-ui,Manrope,sans-serif);
+ letter-spacing:.005em;text-shadow:0 1px 3px rgba(0,0,0,.85);white-space:normal;
+}
 @media(max-width:600px){
- .chart-instrument-heading{gap:2px}
- .chart-instrument-heading #chart-symbol{font-size:11px}
- .chart-instrument-heading #chart-instrument-name{font-size:10px;line-height:1.25}
- .chart-instrument-heading #chart-meta{font-size:7px}
+ #chart .chart-instrument-overlay{top:9px;left:10px;max-width:calc(100% - 80px)}
+ #chart .chart-instrument-overlay #chart-instrument-name{font-size:11px}
 }
