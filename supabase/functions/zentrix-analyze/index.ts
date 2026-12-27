@@ -141,7 +141,7 @@ async function streamOpenRouterResponse(system: string, user: string, temperatur
     },
   });
 }
-type Bar = { time: number; observedAt: number; open: number; high: number; low: number; close: number; quality: string; delayed: boolean; closed: boolean };
+type Bar = { time: number; observedAt: number; open: number; high: number; low: number; close: number; volume: number | null; quality: string; delayed: boolean; closed: boolean };
 const num = (v: unknown) => v === null || v === undefined ? NaN : Number(v);
 const isFiniteBar = (b: Bar) => [b.open, b.high, b.low, b.close].every(Number.isFinite) &&
   b.high >= Math.max(b.open, b.close, b.low) && b.low <= Math.min(b.open, b.close, b.high);
@@ -155,6 +155,7 @@ function normalize(rows: any[], timeframe: string): Bar[] {
       time: Number.isFinite(metadataOpen) ? metadataOpen : observedAt - seconds * 1000,
       observedAt,
       open: num(r.open_price), high: num(r.high_price), low: num(r.low_price), close: num(r.close_price),
+      volume: num(r.tick_volume),
       quality: String(r.quality_status), delayed: Boolean(r.is_delayed), closed: r.raw_metadata?.closed_candle === true,
     };
   }).filter((bar) =>
@@ -255,6 +256,21 @@ function calculateIndicators(bars: Bar[]) {
     low: Math.min(...rangeBars.map(bar => bar.low)),
   } : null;
   const lastClose = closes.at(-1) as number;
+  const activityWindow = bars.slice(-20);
+  const hasActivityProxy = activityWindow.length === 20 && activityWindow.every(bar => Number.isFinite(bar.volume) && (bar.volume as number) >= 0);
+  const activityAverage = hasActivityProxy ? activityWindow.reduce((sum, bar) => sum + (bar.volume as number), 0) / 20 : null;
+  const activityMetrics = hasActivityProxy && (activityAverage as number) > 0 ? {
+    available: true,
+    source: "provider_tick_volume_proxy",
+    latest: activityWindow.at(-1)?.volume ?? null,
+    average20: Number((activityAverage as number).toFixed(4)),
+    relativeActivity20: Number(((activityWindow.at(-1)?.volume as number) / (activityAverage as number)).toFixed(3)),
+    limitations: "Provider tick-volume proxy only. It is not verified traded volume, aggressor delta, CVD, DOM, VWAP or institutional order flow.",
+  } : {
+    available: false,
+    source: null,
+    reason: hasActivityProxy ? "Twenty bars are present but the 20-bar activity average is zero." : "Twenty consecutive candles with provider tick-volume values are required.",
+  };
   const breakoutStatus = donchian20
     ? lastClose > donchian20.high ? "close_above_prior_20_bar_high"
       : lastClose < donchian20.low ? "close_below_prior_20_bar_low" : "inside_prior_20_bar_range"
@@ -304,7 +320,8 @@ function calculateIndicators(bars: Bar[]) {
     volatility: { atr14: atr14 === null ? null : Number(atr14.toFixed(8)), adx14: adx14 === null ? null : Number(adx14.toFixed(2)), plus_di14: plusDi14 === null ? null : Number(plusDi14.toFixed(2)), minus_di14: minusDi14 === null ? null : Number(minusDi14.toFixed(2)), bollinger20_2: bollinger },
     breakout_reference: { donchian20, status: breakoutStatus },
     fibonacci_retracement: fibonacci,
-    volume_based_metrics: { available: false, reason: "The current validated candle feed supplies OHLC but no volume field; VWAP, OBV and volume profile are not calculated." },
+    activity_metrics: activityMetrics,
+    volume_based_metrics: { available: false, reason: "Verified traded volume, bid/ask delta and order-book data are unavailable; VWAP, OBV, CVD and volume profile are not calculated." },
   };
 }
 
@@ -519,7 +536,7 @@ Deno.serve(async (req: Request) => {
     const sourceRecord = siftingPriceSource.data;
     const sourceId = sourceRecord?.id ?? "00000000-0000-0000-0000-000000000000";
     const candleQuery = (timeframe: string, limit: number) => admin.from("market_data")
-      .select("observed_at,open_price,high_price,low_price,close_price,quality_status,is_delayed,raw_metadata")
+      .select("observed_at,open_price,high_price,low_price,close_price,tick_volume,quality_status,is_delayed,raw_metadata")
       .eq("source_id", sourceId).eq("instrument_symbol", symbol).eq("timeframe", timeframe)
       .order("observed_at", { ascending: false }).limit(limit);
     const [one, five, fifteen, thirty, hourly, fourHourly, daily, news, broker, calendar] = await Promise.all([
@@ -648,7 +665,7 @@ Deno.serve(async (req: Request) => {
       detail = {
         direction, market_bias: direction === "buy" ? "bullish" : direction === "sell" ? "bearish" : "neutral",
         score, grade, decision,
-        methodology: "Adaptive multi-method evidence from validated OHLC: swing structure, momentum, trend, volatility and breakout references. ICT/SMC concepts are available but are not mandatory for the narrative. Volume-derived methods are unavailable without volume data.",
+        methodology: "Adaptive multi-method evidence from validated OHLC: swing structure, momentum, trend, volatility and breakout references. Provider tick activity is disclosed as a proxy only; actual traded-volume and order-flow methods remain unavailable. ICT/SMC is one evidence family, not the universal methodology.",
         method_modules: [
           { family: "trend", status: "calculated", methods: ["EMA 20/50/200", "ADX 14"] },
           { family: "momentum", status: "calculated", methods: ["RSI 14", "confirmed RSI divergence", "MACD 12/26/9"] },
@@ -656,7 +673,7 @@ Deno.serve(async (req: Request) => {
           { family: "breakout", status: "calculated", methods: ["Prior 20-bar Donchian range"] },
           { family: "fibonacci", status: "reference_only", methods: ["Rolling 60-bar retracement references"], limitation: "Not a confirmed impulse or standalone signal." },
           { family: "market_structure", status: "calculated", methods: ["Confirmed swing pivots", "BOS/MSS", "FVG and order-block candidates", "Liquidity sweeps"] },
-          { family: "volume", status: "unavailable", methods: ["VWAP", "OBV", "Volume profile", "Wyckoff volume-spread analysis"], limitation: "No trusted volume field is supplied by the current candle feed." },
+          { family: "volume", status: "proxy_only", methods: ["Provider tick-activity ratio"], limitation: "Tick volume is only an activity proxy; VWAP, OBV, CVD, volume profile and order-flow conclusions remain unavailable." },
           { family: "pattern_models", status: "qualitative_only", methods: ["Elliott wave", "Harmonic patterns", "Wyckoff phases"], limitation: "No deterministic validation module is implemented for these pattern families yet." },
         ],
         structural_filter: {
