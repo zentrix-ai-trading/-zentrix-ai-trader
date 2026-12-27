@@ -1220,3 +1220,8 @@ body{--z-spot-x:50%;--z-spot-y:22%}body::before{will-change:transform,opacity;an
  #chart .chart-instrument-overlay{top:8px;left:8px;max-width:calc(100% - 82px);padding:4px 7px 4px 6px}
  #chart .chart-instrument-overlay #chart-instrument-name{font-size:10px}
 }
+
+/* AI Layers heading: compact icon-led label */
+.ai-layer-title{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;padding:0 9px 0 2px;margin-right:2px;color:#b7e8c3;font:700 9px/1 var(--z-ui,Manrope,sans-serif);letter-spacing:.12em;white-space:nowrap}
+.ai-layer-icon{display:block;width:15px;height:15px;flex:0 0 15px;fill:none;stroke:#78dda0;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 4px rgba(16,185,129,.38))}
+@media(max-width:600px){.ai-layer-title{gap:5px;padding-right:7px;font-size:8px}.ai-layer-icon{width:14px;height:14px;flex-basis:14px}}
