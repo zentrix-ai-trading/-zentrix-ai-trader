@@ -21,7 +21,8 @@ test("closed-candle validation preserves provider tick activity and rejects futu
     { time: 800, open: 100, high: 103, low: 99, close: 102, tick_volume: 42 },
   ], "1m", nowMs);
   assert.equal(accepted.bars.length, 1);
-  assert.equal(accepted.bars[0].volume, 42);
+  assert.equal(accepted.bars[0].tickVolume, 42);
+  assert.equal(accepted.bars[0].volume, undefined);
 
   const future = validateClosedCandles([
     { time: 1_000, open: 100, high: 103, low: 99, close: 102, volume: 42 },
