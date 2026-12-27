@@ -16,13 +16,7 @@
 
 import { TIMEFRAME_SECONDS, TIMEFRAME_MAX_AGE_MS, normalizeBars } from "./analysis-engine.js";
 
-export const SUPPORTED_SYMBOLS = [
-  "XAUUSD", "XAGUSD", "EURUSD", "GBPUSD", "USDJPY", "USDCHF", "USDCAD",
-  "AUDUSD", "NZDUSD", "EURJPY", "GBPJPY", "EURGBP", "EURCHF", "EURCAD",
-  "EURAUD", "EURNZD", "GBPCHF", "GBPCAD", "GBPAUD", "GBPNZD", "AUDJPY",
-  "AUDCAD", "AUDCHF", "AUDNZD", "NZDJPY", "NZDCAD", "NZDCHF", "CADJPY",
-  "CADCHF", "CHFJPY", "BTCUSD", "ETHUSD", "QQQ", "SPY", "DIA", "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "AMD",
-];
+export const SUPPORTED_SYMBOLS = ["XAUUSD","XAGUSD","EURUSD","GBPUSD","BTCUSD","ETHUSD","NVDA","US100","NASDAQ"];
 
 export const SYMBOL_ALIASES = {
   GOLD: "XAUUSD",
@@ -35,13 +29,9 @@ export const SYMBOL_ALIASES = {
   ETHEREUM: "ETHUSD",
   ETH: "ETHUSD",
   "ETH/USD": "ETHUSD",
-  NASDAQ: "QQQ",
-  NAS100: "QQQ",
-  SPX: "SPY",
-  SP500: "SPY",
-  "S&P500": "SPY",
-  DOW: "DIA",
-  US30: "DIA",
+  NASDAQ: "NASDAQ",
+  NAS100: "US100",
+  "NASDAQ100": "US100",
 };
 
 export function resolveSymbolToken(input) {
