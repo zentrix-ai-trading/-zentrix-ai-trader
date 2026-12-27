@@ -97,7 +97,14 @@ export function normalizeBars(input) {
     if (time > 1e12) time = Math.floor(time / 1000);
     if (open <= 0 || high <= 0 || low <= 0 || close <= 0) continue;
     if (high < Math.max(open, close, low) || low > Math.min(open, close, high)) continue;
-    parsed.push({ time, open, high, low, close, ...(Number.isFinite(volume) && volume >= 0 ? { volume } : {}) });
+    const tickVolume = !Array.isArray(row) && row && typeof row === "object"
+      ? Number(row.tickVolume ?? row.tick_volume)
+      : NaN;
+    parsed.push({
+      time, open, high, low, close,
+      ...(Number.isFinite(volume) && volume >= 0 ? { volume } : {}),
+      ...(Number.isFinite(tickVolume) && tickVolume >= 0 ? { tickVolume } : {}),
+    });
   }
   parsed.sort((a, b) => a.time - b.time);
   const deduped = [];
@@ -1121,9 +1128,12 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
 
   // Freshness check
   const nowSec = options.nowSec ?? Math.floor(Date.now() / 1000);
-  const ageMs = Math.max(0, (nowSec - (last.time + step)) * 1000);
+  const rawAgeMs = (nowSec - (last.time + step)) * 1000;
+  const futureTimestamp = rawAgeMs < -5_000;
+  const ageMs = futureTimestamp ? Infinity : Math.max(0, rawAgeMs);
   const maxAgeMs = TIMEFRAME_MAX_AGE_MS[timeframe] ?? 180_000;
-  const isStale = options.skipFreshness ? false : ageMs > maxAgeMs;
+  // Test-mode freshness bypass must never turn impossible future candles into valid evidence.
+  const isStale = futureTimestamp || (!options.skipFreshness && ageMs > maxAgeMs);
 
   // Build coordinate-locked AI drawings (time in unix seconds, price numeric)
   const endTime = last.time + step * 16;
@@ -1345,7 +1355,9 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
     breakoutRetest,
     indicators: cleanIndicators,
     drawings,
-    warnings: isStale ? [`${timeframe.toUpperCase()} candle is stale (${Math.round(ageMs / 60000)}m old).`] : [],
+    warnings: futureTimestamp
+      ? [`${timeframe.toUpperCase()} candle timestamp is in the future; analysis is quarantined.`]
+      : isStale ? [`${timeframe.toUpperCase()} candle is stale (${Math.round(ageMs / 60000)}m old).`] : [],
   };
 }
 

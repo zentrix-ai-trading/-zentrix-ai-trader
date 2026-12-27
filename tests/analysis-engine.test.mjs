@@ -134,7 +134,8 @@ test("detectFVGs detects bullish imbalance and tracks partial mitigation & inval
 
   const partialBars = [...activeBars, { time: activeBars.at(-1).time + 900, open: 115, high: 115, low: 106, close: 112 }];
   const f2 = detectFVGs(partialBars, 2);
-  assert.equal(f2.active[0].status, "partially_mitigated");
+  assert.equal(f2.active.length, 0, "partially mitigated gaps must not remain active");
+  assert.equal(f2.all[0].status, "partially_mitigated", "partial mitigation remains available in diagnostics/history");
 
   const invalidBars = [...activeBars, { time: activeBars.at(-1).time + 900, open: 115, high: 115, low: 100, close: 101 }];
   const f3 = detectFVGs(invalidBars, 2);
@@ -229,4 +230,24 @@ test("drawing helpers snap timestamps and classify layers cleanly", () => {
   assert.equal(inferDrawingLayer({ type: "bos_line" }), "structure");
   assert.equal(inferDrawingLayer({ type: "rr_box" }), "setup");
   assert.equal(inferDrawingLayer({ type: "scenario_arrow" }), "scenarios");
+});
+
+
+test("future-dated candles remain quarantined even when test freshness bypass is enabled", () => {
+  const nowSec = 1_700_000_000;
+  const futureBars = makeTrendBars(40, 2000, 5, 900, nowSec + 100_000);
+  const result = analyzeTimeframe(futureBars, "15m", { nowSec, skipFreshness: true });
+  assert.equal(result.status, "ok");
+  assert.equal(result.isStale, true);
+  assert.ok(result.warnings.some((warning) => /future/i.test(warning)));
+});
+
+
+test("OHLC normalization preserves tick activity separately from traded volume", () => {
+  const bars = normalizeBars([
+    { time: 1_700_000_000, open: 100, high: 103, low: 99, close: 102, tick_volume: 55 },
+  ]);
+  assert.equal(bars[0].tickVolume, 55);
+  assert.equal(bars[0].volume, undefined);
+  assert.equal(computeIndicators(bars).volume_based_metrics.available, false);
 });

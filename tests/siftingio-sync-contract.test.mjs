@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const syncSource = readFileSync(new URL("../supabase/functions/zentrix-price-sync/index.ts", import.meta.url), "utf8");
 const routerSource = readFileSync(new URL("../provider-router.js", import.meta.url), "utf8");
+const analyzeSource = readFileSync(new URL("../supabase/functions/zentrix-analyze/index.ts", import.meta.url), "utf8");
 
 test("SiftingIO descending history is limited to Forex and commodities", () => {
   assert.ok(syncSource.includes('const descending = spec.path === "forex" || spec.path === "commodities";'));
@@ -38,4 +39,23 @@ test("SiftingIO stock 4h candles are grouped from regular-session starts", () =>
 test("SiftingIO crypto fallback cannot replace a failed Binance feed with stale candles", () => {
   const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
   assert.ok(appSource.includes('if(!activeSnapshot.isFresh)throw new Error("SiftingIO crypto fallback candles are stale; refusing to present them as current market data.")'));
+});
+
+
+test("live analysis consumes provider tick activity without misrepresenting it as traded volume", () => {
+  assert.ok(analyzeSource.includes('tick_volume,quality_status'));
+  assert.ok(analyzeSource.includes('volume: num(r.tick_volume)'));
+  assert.ok(analyzeSource.includes('provider_tick_volume_proxy'));
+  assert.ok(analyzeSource.includes('Verified traded volume, bid/ask delta and order-book data are unavailable'));
+});
+
+
+test("live structural FVG/OB filters require displacement, ATR normalization and untouched zones", () => {
+  assert.ok(analyzeSource.includes('const candidateAtr = candidateRanges.length'));
+  assert.ok(analyzeSource.includes('gapSize >= candidateAtr * 0.15'));
+  assert.ok(analyzeSource.includes('middle.close > middle.open && displacement'));
+  assert.ok(analyzeSource.includes('middle.close < middle.open && displacement'));
+  assert.ok(analyzeSource.includes('!touched && !fullyFilled'));
+  assert.ok(analyzeSource.includes('breakBody >= atr14 * 0.9'));
+  assert.ok(analyzeSource.includes('if (!invalidated && !retested) orderBlock'));
 });
