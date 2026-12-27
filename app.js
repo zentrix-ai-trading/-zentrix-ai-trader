@@ -1603,17 +1603,33 @@ function currentTimeframeDrawings(){
  const scenarioDrawings=localMtfAnalysis?.symbol===sym&&localMtfAnalysis.active_timeframe===activeTf?(localMtfAnalysis.scenario_drawings||[]):[];
  const serverDrawings=latestAnalysis&&latestAnalysis.symbol===sym?(latestAnalysis.analysis?.timeframes?.[activeTf]?.drawings||[]):[];
  const actionDrawings=aiActionDrawings.filter(d=>d.symbol===sym&&(!d.timeframe||d.timeframe===activeTf));
- const base=localDrawings.length?localDrawings:serverDrawings;
  // For an explicit liquidity request, plot the strongest fresh BSL and SSL
  // independently selected across all available timeframes, not just activeTf.
  const liquidityRequested=aiOverlaySelection.includes("liquidity")||overlayFilter==="liquidity";
+ const baseRaw=localDrawings.length?localDrawings:serverDrawings;
+ // Do not fall back to a stale active-frame liquidity zone when the cross-TF
+ // selector found no fresh candidate for that side.
+ const base=liquidityRequested?baseRaw.filter(d=>d.type!=="liquidity_zone"):baseRaw;
  const allFrames=localMtfAnalysis?.symbol===sym
    ? localMtfAnalysis.timeframes
    : latestAnalysis?.symbol===sym ? latestAnalysis.analysis?.timeframes : null;
  const selectedLiquidity=liquidityRequested
    ? Object.values(localMtfAnalysis?.symbol===sym&&localMtfAnalysis.liquidity_selection
        ? localMtfAnalysis.liquidity_selection
-       : selectBestLiquidityDrawings(allFrames||{})).filter(Boolean)
+       : selectBestLiquidityDrawings(allFrames||{})).filter(Boolean).map(d=>{
+         const firstChartTime=barTimes[0],lastChartTime=barTimes.at(-1);
+         const sourceStart=Number(d.startTime),sourceEnd=Number(d.endTime);
+         return {
+           ...d,
+           // Clamp an older higher-timeframe anchor to the visible chart's
+           // first candle; keep the original source timeframe for inspection.
+           startTime:Number.isFinite(firstChartTime)&&Number.isFinite(sourceStart)
+             ? Math.max(sourceStart,firstChartTime) : d.startTime,
+           endTime:Number.isFinite(lastChartTime)
+             ? Math.max(Number.isFinite(sourceEnd)?sourceEnd:lastChartTime,lastChartTime+(tfSeconds[activeTf]||60)*2)
+             : d.endTime,
+         };
+       })
    : [];
  const merged=new Map();
  [...base,...selectedLiquidity].forEach(d=>{if(d?.id)merged.set(d.id,d);});
