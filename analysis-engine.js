@@ -641,7 +641,9 @@ export function detectLiquidityPools(bars, pivots, eqTolerance) {
 export function detectFVGs(bars, atrValue, maxCount = 6) {
   const results = [];
   const start = Math.max(2, bars.length - 80);
-  const minGap = atrValue ? atrValue * 0.1 : 0;
+  // Ignore tiny three-candle gaps that are usually ordinary candle noise.
+  // This is a structural quality floor, not a claim about win probability.
+  const minGap = atrValue ? atrValue * 0.15 : 0;
 
   for (let i = start; i < bars.length; i++) {
     const a = bars[i - 2];
@@ -695,7 +697,9 @@ export function detectFVGs(bars, atrValue, maxCount = 6) {
   }
 
   // Prioritize active & partially mitigated, most recent first
-  const active = results.filter((z) => z.status === "active" || z.status === "partially_mitigated").slice(-maxCount);
+  // Only untouched, displacement-backed gaps are promoted into the default
+  // active layer. Partially mitigated/filled/invalidated gaps remain in history.
+  const active = results.filter((z) => z.status === "active" && z.displacement).slice(-maxCount);
   const recentMitigated = results.filter((z) => z.status === "mitigated" || z.status === "invalidated").slice(-2);
   return { active, recent: [...active, ...recentMitigated], all: results };
 }
@@ -739,8 +743,11 @@ export function detectOrderBlocks(bars, events, maxCount = 4) {
     });
   }
 
+  // A candidate OB is not promoted to the clean chart merely because an
+  // opposing candle exists. Require an unmitigated zone and a displacement-
+  // backed structural event; weaker candidates remain available in diagnostics.
   return {
-    active: results.filter((z) => z.status !== "invalidated").slice(0, maxCount),
+    active: results.filter((z) => z.status === "active" && z.displacement === true).slice(0, maxCount),
     all: results,
   };
 }
