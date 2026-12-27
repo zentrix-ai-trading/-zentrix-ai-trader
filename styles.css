@@ -1395,3 +1395,51 @@ main{min-height:calc(100vh - 120px)}
  .bottom-grid,.signal-journal,.calculator-panel,.site-footer{margin-left:0}
 }
 @media(prefers-reduced-motion:reduce){.zentrix-quick-actions button{transition:none}}
+
+
+/* ZENTRIX responsive recovery — keep the chart and assistant inside the phone viewport. */
+html,body{width:100%;max-width:100%;overflow-x:hidden}
+.app-shell{width:100%;min-width:0;max-width:1920px;margin-inline:auto}
+#workspace{width:100%;min-width:0}
+.main-grid{width:100%;min-width:0}
+.main-grid>*{min-width:0;max-width:100%}
+.chart-panel,.analyst-panel{box-sizing:border-box;min-width:0;width:100%;max-width:100%}
+#chart{display:block;position:relative;width:100%;min-width:0;box-sizing:border-box}
+#chart-empty{position:absolute;inset:0;z-index:4;place-items:center;text-align:center;padding:24px;background:rgba(3,10,7,.94);color:#d9eee4}
+#chart-empty[style*="display: none"]{pointer-events:none}
+@media(max-width:760px){
+  html,body{overflow-x:hidden}
+  .app-shell{padding-inline:10px!important}
+  .topbar{width:100%;min-width:0;max-width:100%;height:auto;min-height:68px;flex-wrap:wrap;padding:8px 0}
+  .brand{min-width:0;max-width:48%;gap:6px}
+  .brand-mark{width:42px;height:42px;flex:0 0 42px}
+  .brand-wordmark>span{font-size:14px}
+  .brand-wordmark small{font-size:6px;letter-spacing:.2em}
+  .top-market-meta{min-width:0;max-width:52%;flex-wrap:wrap;justify-content:flex-end;gap:5px}
+  .terminal-toolbar{width:100%;min-width:0;box-sizing:border-box;margin:8px 0!important}
+  .terminal-toolbar label{min-width:0}
+  .terminal-toolbar select{max-width:min(48vw,180px)}
+  .timeframes{width:100%;max-width:100%;margin:0;justify-content:flex-start}
+  .main-grid{display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:12px!important;width:100%;min-width:0;margin:0!important}
+  .main-grid>.workspace-nav{position:relative!important;inset:auto!important;display:flex;flex-direction:row;flex-wrap:nowrap;justify-content:space-around;align-items:center;width:100%;min-width:0;min-height:0;padding:4px;overflow-x:auto;overflow-y:hidden}
+  .workspace-nav button{flex:1 0 0;min-width:0;min-height:48px}
+  .workspace-nav button small{font-size:8px}
+  .main-grid>.chart-panel{order:1;width:100%;min-width:0;min-height:0;height:auto;padding:10px 8px!important;overflow:hidden}
+  .drawing-toolbar{position:relative!important;inset:auto!important;display:flex;flex-direction:row;flex-wrap:nowrap;width:100%;height:auto;min-width:0;overflow-x:auto;overflow-y:hidden;margin:0 0 8px;padding:3px 0}
+  .drawing-toolbar button{flex:0 0 36px;min-width:36px}
+  #chart{width:100%!important;height:clamp(340px,54vh,520px)!important;min-height:340px!important;max-height:520px!important}
+  .chart-foot{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:8px}
+  .main-grid>.analyst-panel{order:2;display:flex;flex-direction:column;width:100%;min-width:0;min-height:600px;max-height:none;height:auto;overflow:visible}
+  .zentrix-quick-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));min-width:0}
+  .zentrix-quick-actions button{min-width:0;white-space:normal}
+  .chat-log{min-height:140px;max-height:360px;overflow:auto}
+  .chat-form{min-width:0;box-sizing:border-box}
+  .chat-form textarea{width:100%;min-width:0;box-sizing:border-box}
+  .bottom-grid,.signal-journal,.calculator-panel,.site-footer{width:100%;min-width:0;margin-left:0!important;box-sizing:border-box}
+}
+@media(min-width:761px){
+  .main-grid{grid-template-columns:76px minmax(0,1fr) minmax(320px,380px)!important}
+  .main-grid>*{min-width:0}
+  .chart-panel{min-width:0}
+  .analyst-panel{min-width:0}
+}
