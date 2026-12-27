@@ -91,7 +91,7 @@ function aggregate4h(hourBars: any[], now: number, assetClass = "") {
       c: group[3].c, volume: group.reduce((sum,x)=>sum+(Number(x.volume)||0),0) }];
   });
 }
-async function fetchBars(key: string, symbol: string, spec: {path:string;providerSymbol:string}, frame: Frame) {
+let lastSiftingRequestAt = 0;\nasync function throttleSiftingRequests() {\n  const waitMs = Math.max(0, 1_100 - (Date.now() - lastSiftingRequestAt));\n  if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));\n  lastSiftingRequestAt = Date.now();\n}\nasync function fetchBars(key: string, symbol: string, spec: {path:string;providerSymbol:string}, frame: Frame) {
   const baseUrl = new URL(`https://api.sifting.io/v1/hist/${spec.path}/${encodeURIComponent(spec.providerSymbol)}/bars`);
   baseUrl.searchParams.set("interval", frame.interval);
   // Bound the requested window to recent chart history, then follow SiftingIO's
@@ -106,11 +106,17 @@ async function fetchBars(key: string, symbol: string, spec: {path:string;provide
   for (let page = 0; page < 10; page++) {
     const url = new URL(baseUrl);
     if (cursor) url.searchParams.set("cursor", cursor);
-    const response = await fetch(url, {
-      headers: { "X-API-Key": key, "Accept": "application/json", "Accept-Encoding": "gzip" },
-      signal: AbortSignal.timeout(15_000),
-    });
-    const text = await response.text();
+    let response: Response | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await throttleSiftingRequests();
+      response = await fetch(url, {
+        headers: { "X-API-Key": key, "Accept": "application/json", "Accept-Encoding": "gzip" },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (response.status !== 429 || attempt === 2) break;
+      await new Promise(resolve => setTimeout(resolve, 2_500 * (attempt + 1)));
+    }
+    const text = await response!.text();
     let payload: any;
     try { payload = JSON.parse(text); } catch { throw new Error("SiftingIO returned a non-JSON response (HTTP " + response.status + ")."); }
     if (!response.ok || !Array.isArray(payload?.data)) {
