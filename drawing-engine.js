@@ -155,6 +155,10 @@ function drawArrowHead(ctx, x1, y1, x2, y2, size = 8) {
   ctx.stroke();
 }
 
+export function shouldSuppressLegacyTrendline(d) {
+  return /^falling low(?:s)? tl$/i.test(String(d?.label || "").trim()) || d?.kind === "falling_lows_line";
+}
+
 export function inferDrawingLayer(d) {
   if (d?.layer) return d.layer;
   const t = d?.type;
@@ -227,7 +231,7 @@ export function renderOverlays({
   if (overlaysEnabled && Array.isArray(aiDrawings) && aiDrawings.length) {
     const seenKeys = new Set();
     for (const d of aiDrawings) {
-      if (!d) continue;
+      if (!d || shouldSuppressLegacyTrendline(d)) continue;
       const t = d.type;
       const dir = d.direction;
       const layer = inferDrawingLayer(d);
@@ -284,7 +288,7 @@ export function renderOverlays({
           ctx.textBaseline = "middle";
           ctx.fillStyle = cl;
           ctx.globalAlpha = 0.92;
-          ctx.fillText(label.toUpperCase(), left + ww / 2, top + hh / 2);
+          ctx.fillText(label, left + ww / 2, top + hh / 2);
           ctx.restore();
         }
         hitBoxes.push({ id: d.id, drawing: d, x: left, y: top, w: ww, h: hh });
