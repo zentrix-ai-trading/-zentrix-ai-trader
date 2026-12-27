@@ -364,10 +364,10 @@ function refreshConversationSelect(selectedId=activeConversationId){
  }
  if(selectedId&&chatConversations.some(item=>item.id===selectedId))select.value=selectedId;
  select.disabled=chatConversations.length===0;
- const remove=$("delete-chat");if(remove)remove.disabled=!selectedId||!chatConversations.some(item=>item.id===selectedId);
+ const remove=$("delete-chat");if(remove)remove.disabled=true;
 }
-async function deleteCurrentConversation(){
- const id=activeConversationId;if(!id||!currentSession?.user?.id)return;
+async function deleteCurrentConversation(id=activeConversationId){
+ if(!id||!currentSession?.user?.id)return;
  const conversation=chatConversations.find(item=>item.id===id);if(!conversation)return;
  const title=(conversation.title||"New chat").slice(0,70);
  if(!window.confirm("Permanently delete \""+title+"\" and all its messages and saved chart drawings? This cannot be undone."))return;
@@ -376,10 +376,8 @@ async function deleteCurrentConversation(){
  if(error)throw error;
  for(let i=localStorage.length-1;i>=0;i--){const key=localStorage.key(i);if(key?.startsWith("zentrix.drawings.v2."+id+"."))localStorage.removeItem(key);}
  chatConversations=chatConversations.filter(item=>item.id!==id);
- activeConversationId=null;userDrawings=[];aiStructureDrawings=[];aiOverlaySelection=[];latestAnalysis=null;selectedUserDrawingId=null;drawingDraft=null;
  refreshConversationSelect();
- if(chatConversations.length)await loadConversation(chatConversations[0].id);
- else await createNewConversation();
+ if(id===activeConversationId){activeConversationId=null;userDrawings=[];aiStructureDrawings=[];aiOverlaySelection=[];latestAnalysis=null;selectedUserDrawingId=null;drawingDraft=null;if(chatConversations.length)await loadConversation(chatConversations[0].id);else await createNewConversation();}
 }
 async function loadConversationList(){
  const {data,error}=await supabase.from("chat_conversations")
@@ -1416,7 +1414,7 @@ async function loadFundamentals(symbol=selectedSymbol(),force=false){
  const list=document.createElement("div");list.className="archive-list";list.setAttribute("role","listbox");list.setAttribute("aria-label","Saved conversations");
  const close=()=>{dialog.classList.remove("open");if(dialog.open)dialog.close();trigger.setAttribute("aria-expanded","false");};
  const sync=()=>{const opt=native.selectedOptions[0];trigger.innerHTML='<small>CHAT ARCHIVE</small><strong>'+esc(opt?.textContent||"Select saved chat")+'</strong>';list.querySelectorAll("button").forEach(b=>{const active=b.dataset.value===native.value;b.classList.toggle("selected",active);b.setAttribute("aria-selected",String(active));});trigger.disabled=native.disabled;};
- const rebuild=()=>{list.replaceChildren();[...native.options].forEach(opt=>{const row=document.createElement("button");row.type="button";row.setAttribute("role","option");row.dataset.value=opt.value;row.textContent=opt.textContent||"Saved conversation";row.addEventListener("click",()=>{native.value=opt.value;native.dispatchEvent(new Event("change",{bubbles:true}));sync();close();});list.append(row);});sync();};
+ const rebuild=()=>{list.replaceChildren();[...native.options].forEach(opt=>{const row=document.createElement("div");row.className="archive-row";row.setAttribute("role","option");row.dataset.value=opt.value;row.setAttribute("aria-selected",String(opt.value===native.value));const choose=document.createElement("button");choose.type="button";choose.className="archive-chat-choice";choose.textContent=opt.textContent||"Saved conversation";choose.addEventListener("click",()=>{native.value=opt.value;native.dispatchEvent(new Event("change",{bubbles:true}));sync();close();});const trash=document.createElement("button");trash.type="button";trash.className="archive-trash";trash.setAttribute("aria-label","Delete conversation "+(opt.textContent||"Saved conversation"));trash.title="Delete this conversation";trash.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg>';trash.addEventListener("click",async e=>{e.stopPropagation();try{await deleteCurrentConversation(opt.value);rebuild();}catch(error){addMessage("assistant","CHAT HISTORY","The conversation could not be deleted: "+(error?.message||"Unknown error"));}});row.append(choose,trash);list.append(row);});sync();};
  trigger.addEventListener("click",()=>{if(native.disabled)return;rebuild();dialog.showModal();dialog.classList.add("open");trigger.setAttribute("aria-expanded","true");});
  dialog.addEventListener("click",e=>{if(e.target===dialog)close();});
  head.querySelector(".archive-close").addEventListener("click",close);
