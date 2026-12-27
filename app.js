@@ -690,6 +690,21 @@ function showWorkspace(session){currentSession=session;$("auth-view").classList.
 $("auth-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;busy=true;$("auth-submit").disabled=true;try{const email=$("email").value.trim(),password=$("password").value;const r=await supabase.auth.signInWithPassword({email,password});if(r.error)throw r.error;showWorkspace(r.data.session);}catch(err){authMessage(err.message||"Authentication failed.",true);}finally{busy=false;$("auth-submit").disabled=false;$("auth-submit").textContent="Sign in";}});
 $("signout").addEventListener("click",async()=>{closeLiveMarketStream(true);if(chatSaveTimer){clearTimeout(chatSaveTimer);chatSaveTimer=null;await persistCurrentChat().catch(()=>{});}if(marketDataChannel){await supabase.removeChannel(marketDataChannel);marketDataChannel=null;}await supabase.auth.signOut();currentSession=null;activeConversationId=null;chatConversations=[];showAuth();});
 function selectedSymbol(){return $("symbol").value;}
+const INSTRUMENT_DISPLAY_NAMES=Object.freeze({
+ XAUUSD:"Gold Spot / U.S. Dollar",
+ XAGUSD:"Silver Spot / U.S. Dollar",
+ EURUSD:"Euro / U.S. Dollar",
+ GBPUSD:"British Pound / U.S. Dollar",
+ BTCUSD:"Bitcoin / U.S. Dollar",
+ ETHUSD:"Ethereum / U.S. Dollar",
+ NVDA:"NVIDIA Corporation",
+ US100:"NASDAQ 100 Index",
+ NASDAQ:"Nasdaq Composite Index"
+});
+function updateChartInstrumentName(symbol=selectedSymbol()){
+ const el=$("chart-instrument-name");
+ if(el)el.textContent=INSTRUMENT_DISPLAY_NAMES[symbol]||symbol;
+}
 function drawingStorageKey(){return "zentrix.drawings.v2."+(activeConversationId||"default")+"."+selectedSymbol()+"."+activeTf;}
 function loadUserDrawings(){
  try{
@@ -1035,6 +1050,7 @@ async function loadChart(){
   const reqGen=++chartLoadGeneration;
   const chartSwitchStartedAt=performance.now();
   const symbol=selectedSymbol(),tf=activeTf;
+  updateChartInstrumentName(symbol);
   const route=resolveProviderRoute(symbol);
   if(route?.primaryProvider==="SiftingIO")connectLiveMarketStream();
   const logChartSwitchStage=(stage,detail={})=>{const elapsed=Math.round(performance.now()-chartSwitchStartedAt);console.debug("[ZENTRIX chart-switch]",{symbol,timeframe:tf,stage,elapsedMs:elapsed,...detail});if(stage==="rendered")$("chart-meta").dataset.switchRenderMs=String(elapsed);};
@@ -1428,7 +1444,7 @@ async function loadFundamentals(symbol=selectedSymbol(),force=false){
  const observer=new MutationObserver(rebuild);observer.observe(native,{childList:true,subtree:true,attributes:true});
 })();
 
-$("symbol").addEventListener("change",()=>{closeLiveMarketStream(true);chartHasData=false;latestAnalysis=null;localMtfAnalysis=null;activeSnapshot=null;pinnedCursor=null;$("cursor-hud")?.classList.remove("is-pinned");$("cursor-ask-btn")?.classList.add("hidden");if($("cursor-pin-btn"))$("cursor-pin-btn").textContent="Pin cursor";loadUserDrawings();calculatePosition();subscribeMarketData();const symbol=selectedSymbol(),route=resolveProviderRoute(symbol);const initialLoad=loadChart();if(multiChart?.isActive())multiChart.setAllSymbols(symbol);connectLiveMarketStream();if(!(route?.browserDirectRest&&route.primaryProvider==="Binance"))void syncMarket(symbol,"symbol-change",activeTf);loadFundamentals(symbol);updateAIContextPill();scheduleChatSave();return initialLoad;});
+$("symbol").addEventListener("change",()=>{updateChartInstrumentName();closeLiveMarketStream(true);chartHasData=false;latestAnalysis=null;localMtfAnalysis=null;activeSnapshot=null;pinnedCursor=null;$("cursor-hud")?.classList.remove("is-pinned");$("cursor-ask-btn")?.classList.add("hidden");if($("cursor-pin-btn"))$("cursor-pin-btn").textContent="Pin cursor";loadUserDrawings();calculatePosition();subscribeMarketData();const symbol=selectedSymbol(),route=resolveProviderRoute(symbol);const initialLoad=loadChart();if(multiChart?.isActive())multiChart.setAllSymbols(symbol);connectLiveMarketStream();if(!(route?.browserDirectRest&&route.primaryProvider==="Binance"))void syncMarket(symbol,"symbol-change",activeTf);loadFundamentals(symbol);updateAIContextPill();scheduleChatSave();return initialLoad;});
 $("chart-refresh").addEventListener("click",()=>{liveStreamBlocked=false;connectLiveMarketStream();if(multiChart?.isActive())multiChart.refreshAll();syncMarket(selectedSymbol(),"manual",activeTf);});
 $("fundamentals-refresh")?.addEventListener("click",()=>loadFundamentals(selectedSymbol(),true));
 const AUTO_SYNC_MS=6*60*1000;
