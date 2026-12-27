@@ -364,7 +364,8 @@ function structure(bars: Bar[], timeframe: string): StructureResult {
     : "unknown";
   const previousClose = bars[bars.length - 2]?.close ?? last.close;
   const recentTrueRanges: number[] = [];
-  for (let i = Math.max(1, bars.length - 15); i < bars.length; i++) {
+  // ATR baseline ends before the current break candle to avoid diluting its own displacement test.
+  for (let i = Math.max(1, bars.length - 15); i < bars.length - 1; i++) {
     const current = bars[i], previous = bars[i - 1];
     recentTrueRanges.push(Math.max(current.high - current.low, Math.abs(current.high - previous.close), Math.abs(current.low - previous.close)));
   }
@@ -383,14 +384,20 @@ function structure(bars: Bar[], timeframe: string): StructureResult {
   const scanStart = Math.max(2, bars.length - 30);
   for (let i = scanStart; i < bars.length; i++) {
     const a = bars[i - 2], middle = bars[i - 1], third = bars[i];
-    if (!atr14 || atr14 <= 0) continue;
-    const displacement = Math.abs(middle.close - middle.open) >= atr14 * 1.1;
+    const candidateRanges: number[] = [];
+    for (let j = Math.max(1, i - 15); j < i; j++) {
+      const current = bars[j], previous = bars[j - 1];
+      candidateRanges.push(Math.max(current.high - current.low, Math.abs(current.high - previous.close), Math.abs(current.low - previous.close)));
+    }
+    const candidateAtr = candidateRanges.length ? candidateRanges.reduce((sum, value) => sum + value, 0) / candidateRanges.length : null;
+    if (!candidateAtr || candidateAtr <= 0) continue;
+    const displacement = Math.abs(middle.close - middle.open) >= candidateAtr * 1.1;
     if (a.high < third.low && middle.close > middle.open && displacement) {
       const low = a.high, high = third.low, later = bars.slice(i + 1);
       const gapSize = high - low;
       const touched = later.some(b => b.low <= high);
       const fullyFilled = later.some(b => b.low <= low);
-      if (gapSize >= atr14 * 0.15 && !touched && !fullyFilled) {
+      if (gapSize >= candidateAtr * 0.15 && !touched && !fullyFilled) {
         fvg = { direction: "buy", low, high, startTime: a.time, status: "active",
           evidence: "Untouched three-candle bullish imbalance; gap is at least 0.15 ATR and the middle candle has bullish displacement of at least 1.1 ATR." };
       }
@@ -400,7 +407,7 @@ function structure(bars: Bar[], timeframe: string): StructureResult {
       const gapSize = high - low;
       const touched = later.some(b => b.high >= low);
       const fullyFilled = later.some(b => b.high >= high);
-      if (gapSize >= atr14 * 0.15 && !touched && !fullyFilled) {
+      if (gapSize >= candidateAtr * 0.15 && !touched && !fullyFilled) {
         fvg = { direction: "sell", low, high, startTime: a.time, status: "active",
           evidence: "Untouched three-candle bearish imbalance; gap is at least 0.15 ATR and the middle candle has bearish displacement of at least 1.1 ATR." };
       }
