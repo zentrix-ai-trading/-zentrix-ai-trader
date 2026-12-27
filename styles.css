@@ -1443,3 +1443,37 @@ html,body{width:100%;max-width:100%;overflow-x:hidden}
   .chart-panel{min-width:0}
   .analyst-panel{min-width:0}
 }
+
+
+/* RESTORE CORE ZENTRIX WORKSPACE CONTROLS — remove accidental redesign hiding */
+#auth-view.hidden{display:none!important}
+#workspace.hidden{display:none!important}
+#workspace:not(.hidden){display:block!important}
+.workspace-head{display:flex!important}
+.chart-title{display:flex!important;align-items:center;justify-content:space-between}
+#mtf-matrix{display:grid!important;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.ai-layer-strip{display:flex!important;align-items:center;flex-wrap:wrap;gap:6px}
+.cursor-hud{display:flex!important;align-items:center;flex-wrap:wrap;gap:8px}
+.ai-cursor-status:not(:empty){display:block!important}
+.analysis-modes{display:flex!important;align-items:center;flex-wrap:wrap;gap:6px}
+.layout-switch{display:flex!important;align-items:center;gap:6px}
+.mc-controls:not(.hidden){display:flex!important;align-items:center;gap:8px}
+.toolbar-right>.button{display:inline-flex!important;align-items:center;justify-content:center}
+#chart{display:block!important;position:relative;min-height:340px}
+#chart-empty{display:grid}
+#chart-empty.hidden{display:none!important}
+.analyst-panel{display:flex!important;flex-direction:column}
+.chat-history-bar,.chat-form{display:block}
+.chat-actions,.chat-control-row{display:flex;align-items:center}
+@media(max-width:760px){
+ .workspace-head{display:flex!important;align-items:center;gap:8px}
+ #mtf-matrix{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .ai-layer-strip{display:flex!important;overflow-x:auto;flex-wrap:nowrap}
+ .analysis-modes{display:flex!important;overflow-x:auto;flex-wrap:nowrap}
+ .analysis-modes button{flex:0 0 auto}
+ .toolbar-right{width:100%;margin-left:0}
+ .layout-switch{display:flex!important}
+ .mc-controls:not(.hidden){display:flex!important}
+ .toolbar-right>.button{display:inline-flex!important}
+ .chat-actions,.chat-control-row{display:flex;flex-wrap:wrap}
+}
