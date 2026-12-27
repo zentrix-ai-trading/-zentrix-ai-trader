@@ -1560,7 +1560,7 @@ export function analyzeMultiTimeframe(symbol, framesInput = {}, options = {}) {
 
   const tradePlan = setupCandidate ? constructStructuralTradePlan({
     direction: setupCandidate.direction, entry: setupCandidate.entryZone.mid, structuralInvalidation: setupCandidate.stopLoss,
-    opposingLevels: setupCandidate.targets.map(t => ({ price: t.price, source: targetIsLiquidity ? "active_liquidity_pool" : "observed_range_boundary", label: t.label })),
+    opposingLevels: setupCandidate.targets.map(t => ({ price: t.price, source: (bias === "buy" ? Boolean(nearestBsl) : Boolean(nearestSsl)) ? "active_liquidity_pool" : "observed_range_boundary", label: t.label })),
     minimumNetRR: 1.5,
     maximumRiskPct: Number.isFinite(Number(options.maximumRiskPct)) ? Number(options.maximumRiskPct) : Number.POSITIVE_INFINITY,
   }) : { valid: false, status: "no_setup_candidate", reason: "No setup candidate passed the analysis gate." };
