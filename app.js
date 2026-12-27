@@ -994,6 +994,7 @@ async function loadChart(){
               if(validated.bars.length){
                 activeChartProvider="SiftingIO";
                 activeSnapshot=buildMarketDataSnapshot({symbol,timeframe:tf,provider:"SiftingIO",providerSymbol:route.providerSymbols.siftingio,quoteBasis:"aggregated USD crypto reference (SiftingIO fallback)",closedCandles:validated.bars,rejectedCount:validated.rejected.length,duplicatesRemoved:validated.duplicatesRemoved});
+                if(!activeSnapshot.isFresh)throw new Error("SiftingIO crypto fallback candles are stale; refusing to present them as current market data.");
                 const fallbackSeries=activeSnapshot.chartCandles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
                 candleSeries.setData(fallbackSeries);barTimes=fallbackSeries.map(b=>b.time);currentBars=activeSnapshot.closedCandles;
                 liveCandle=null;mtfBarsCache[symbol+":"+tf]=currentBars.slice(-180);runLocalAnalysisForActiveChart(false);
