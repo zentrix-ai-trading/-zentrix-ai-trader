@@ -717,7 +717,25 @@ function loadUserDrawings(){
   }
   const v=JSON.parse(raw||"[]");userDrawings=Array.isArray(v)?v.filter(d=>d&&d.id&&Array.isArray(d.points)):[];
  }catch(_){userDrawings=[];}
- selectedUserDrawingId=null;drawingDraft=null;drawChartOverlays();
+ selectedUserDrawingId=null;drawingDraft=null;resetDrawingHistory();drawChartOverlays();
+}
+function drawingSnapshot(){return JSON.stringify(userDrawings);}
+function updateDrawingHistoryButtons(){
+ const undo=$("drawing-undo"),redo=$("drawing-redo");
+ if(undo){undo.disabled=drawingUndoStack.length===0;undo.title=drawingUndoStack.length?"Undo ("+drawingUndoStack.length+")":"Nothing to undo";}
+ if(redo){redo.disabled=drawingRedoStack.length===0;redo.title=drawingRedoStack.length?"Redo ("+drawingRedoStack.length+")":"Nothing to redo";}
+}
+function resetDrawingHistory(){drawingHistoryKey=drawingStorageKey();drawingUndoStack=[];drawingRedoStack=[];updateDrawingHistoryButtons();}
+function recordDrawingHistory(before){
+ const after=drawingSnapshot();if(before===after)return;
+ if(drawingHistoryKey!==drawingStorageKey())resetDrawingHistory();
+ drawingUndoStack.push(before);if(drawingUndoStack.length>drawingHistoryLimit)drawingUndoStack.shift();
+ drawingRedoStack=[];updateDrawingHistoryButtons();
+}
+function applyDrawingHistory(snapshot){
+ let parsed;try{parsed=JSON.parse(snapshot);}catch(_){return false;}
+ userDrawings=Array.isArray(parsed)?parsed.filter(d=>d&&d.id&&Array.isArray(d.points)):[];
+ selectedUserDrawingId=null;drawingDraft=null;dragState=null;saveUserDrawings();drawChartOverlays();updateDrawingHistoryButtons();return true;
 }
 function saveUserDrawings(){
  try{localStorage.setItem(drawingStorageKey(),JSON.stringify(userDrawings));}
@@ -779,7 +797,7 @@ function finishUserDrawing(){
  }
  const drawing={id:"ud-"+Date.now()+"-"+(++drawIdCounter),type,points,text:drawingDraft.text,color:"#b8f58a"};
  if(type==="rr_long"||type==="rr_short")drawing.ratio=3;
- userDrawings.push(drawing);selectedUserDrawingId=drawing.id;drawingDraft=null;saveUserDrawings();drawChartOverlays();
+ const before=drawingSnapshot();userDrawings.push(drawing);recordDrawingHistory(before);selectedUserDrawingId=drawing.id;drawingDraft=null;saveUserDrawings();drawChartOverlays();
 }
 function onDrawingPointerDown(e){if(!activeDrawTool||["pan","crosshair"].includes(activeDrawTool)||!chartHasData)return;const p=chartPointFromEvent(e);if(!p)return;e.preventDefault();overlayCanvas.setPointerCapture?.(e.pointerId);
  if(activeDrawTool==="cursor"){const hit=nearestDrawingAnchor(p);selectedUserDrawingId=hit?.id||null;dragState=hit?{id:hit.id,index:hit.index,lastPoint:p,before:drawingSnapshot()}:null;drawChartOverlays();return;}
@@ -1821,7 +1839,7 @@ async function runAnalysis(prompt){
       },
       clearDrawings:(target)=>{
         let removed=0;
-        if(target==="manual"){removed=userDrawings.length;userDrawings=[];saveUserDrawings();drawChartOverlays();return {removed,preservedManual:false};}
+        if(target==="manual"){removed=userDrawings.length;if(removed){const before=drawingSnapshot();userDrawings=[];recordDrawingHistory(before);}saveUserDrawings();drawChartOverlays();return {removed,preservedManual:false};}
         if(target==="setups"){removed=aiActionDrawings.filter(d=>d.type==="rr_box").length+plottedSetupDrawings.length;aiActionDrawings=aiActionDrawings.filter(d=>d.type!=="rr_box");plottedSetupDrawings=[];drawChartOverlays();scheduleChatSave();return {removed,preservedManual:true};}
         removed=aiActionDrawings.length+aiStructureDrawings.length+plottedSetupDrawings.length;
         aiActionDrawings=[];aiStructureDrawings=[];plottedSetupDrawings=[];aiOverlaySelection=[];
