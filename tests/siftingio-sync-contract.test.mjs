@@ -27,3 +27,10 @@ test("provider routing keeps Binance primary for BTC and ETH and SiftingIO as ex
 test("legacy providers are not referenced by the active provider router or price sync", () => {
   assert.doesNotMatch(routerSource + syncSource, /fastFOREX|FastForex|Twelve Data|twelvedata/i);
 });
+
+test("SiftingIO stock 4h candles are grouped from regular-session starts", () => {
+  assert.ok(syncSource.includes('function aggregate4h(hourBars: any[], now: number, assetClass = "")'));
+  assert.ok(syncSource.includes('if (assetClass === "stocks")'));
+  assert.ok(syncSource.includes('bar.openTime !== current[current.length-1].openTime + 3_600_000'));
+  assert.ok(syncSource.includes('aggregate4h(normalized,Date.now(),spec.assetClass)'));
+});
