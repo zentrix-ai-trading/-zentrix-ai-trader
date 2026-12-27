@@ -43,9 +43,9 @@ export function resolveProviderRoute(input) {
     note:"SiftingIO aggregated forex reference; price basis may differ across liquidity sources."
   };
   if(STOCKS.has(symbol)) return {
-    symbol,assetClass:"stocks",primaryProvider:"SiftingIO",browserDirectRest:false,browserDirectWs:false,
-    volumeSupported:true,providerSymbols:{siftingio:symbol},quoteBasis:"US listed ETF reference",
-    note:"SiftingIO US equities reference bars; regular US market sessions only."
+    symbol,assetClass:symbol==="NVDA"?"stocks":"indices",primaryProvider:"SiftingIO",browserDirectRest:false,browserDirectWs:false,
+    volumeSupported:symbol==="NVDA",providerSymbols:{siftingio:symbol},quoteBasis:symbol==="NVDA"?"US listed equity reference":"aggregated US index reference",
+    note:symbol==="NVDA"?"SiftingIO NVIDIA reference bars; regular US market sessions only.":"SiftingIO index reference bars; provider symbol entitlement and naming must be confirmed before live trading use."
   };
   return null;
 }
