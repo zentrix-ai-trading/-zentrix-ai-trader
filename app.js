@@ -930,7 +930,7 @@ async function animateAIDrawings(prompt=""){
  // not the stored engine drawings, so animate exactly what is on screen.
  const aiOnly=aiOverlaySelection.includes("__ai_structure_only__");
  const stored=aiOnly?[]:currentTimeframeDrawings().filter(d=>
-  (wantsLiquidity&&d.type==="liquidity")||
+  (wantsLiquidity&&(d.type==="liquidity"||d.type==="liquidity_zone"))||
   (wantsRange&&(["range","premium_zone","discount_zone"].includes(d.type)))||
   (wantsFvg&&d.type==="fvg")||(wantsOB&&d.type==="order_block")||
   (wantsStructure&&d.type==="event")
@@ -943,7 +943,7 @@ async function animateAIDrawings(prompt=""){
   const label=d.label||d.event||d.type;
   if(d.type==="liquidity"||d.type==="range"){
    if(ok(d.startTime,d.price)&&ok(endOf(d),d.price))plan.push({d,label,points:[{time:Number(d.startTime),price:Number(d.price)},{time:endOf(d),price:Number(d.price)}]});
-  }else if(["fvg","order_block","premium_zone","discount_zone"].includes(d.type)){
+  }else if(["liquidity_zone","fvg","order_block","premium_zone","discount_zone"].includes(d.type)){
    if(ok(d.startTime,d.priceHigh)&&ok(endOf(d),d.priceLow))plan.push({d,label,points:[{time:Number(d.startTime),price:Number(d.priceHigh)},{time:endOf(d),price:Number(d.priceLow)}]});
   }else if(d.type==="event"){
    // Only trace events that drawChartOverlays() can actually place on the loaded candles.
