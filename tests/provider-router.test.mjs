@@ -35,10 +35,13 @@ test("routes crypto to Binance first and uses SiftingIO as explicit fallback", (
   assert.equal(eur.providerSymbols.siftingio,"EURUSD");
   assert.equal(siftingIoProductForSymbol("EURUSD"),"fx");
 
-  const aapl=resolveProviderRoute("AAPL");
-  assert.equal(aapl.assetClass,"stocks");
-  assert.equal(aapl.primaryProvider,"SiftingIO");
-  assert.equal(siftingIoProductForSymbol("AAPL"),"us");
+  const nvda=resolveProviderRoute("NVDA");
+  assert.equal(nvda.assetClass,"stocks");
+  assert.equal(nvda.primaryProvider,"SiftingIO");
+  assert.equal(siftingIoProductForSymbol("NVDA"),"us");
+  assert.equal(resolveProviderRoute("US100").assetClass,"indices");
+  assert.equal(resolveProviderRoute("NASDAQ").assetClass,"indices");
+  for (const removed of ["USDJPY","AAPL","QQQ","SPY","DIA"]) assert.equal(resolveProviderRoute(removed),null);
   assert.equal(resolveProviderRoute("UNKNOWN"),null);
 });
 
