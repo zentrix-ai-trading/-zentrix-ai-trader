@@ -115,6 +115,9 @@ test("detectLiquidityPools identifies EQH cluster", () => {
   const pivots = detectSwingPivots(bars, 2, 2);
   const pools = detectLiquidityPools(bars, pivots, 1.0);
   assert.ok(pools.some((p) => p.kind === "EQH" && p.touches === 2 && p.status === "active"));
+  const bsl = pools.find((p) => p.side === "BSL");
+  assert.ok(bsl && bsl.zoneHigh > bsl.zoneLow, "best buy-side pool must expose a drawable price band");
+  assert.ok(pools.length <= 2, "liquidity output must be capped at one zone per side");
 });
 
 test("detectFVGs detects bullish imbalance and tracks partial mitigation & invalidation", () => {
@@ -250,4 +253,47 @@ test("OHLC normalization preserves tick activity separately from traded volume",
   assert.equal(bars[0].tickVolume, 55);
   assert.equal(bars[0].volume, undefined);
   assert.equal(computeIndicators(bars).volume_based_metrics.available, false);
+});
+
+
+
+test("liquidity pools reject a level after candle-close acceptance through it", () => {
+  const bars = makeBars([
+    [100, 102, 99, 101],
+    [101, 110, 100, 108],
+    [108, 109, 104, 105],
+    [105, 106, 98, 100],
+    [100, 109.8, 99, 108],
+    [108, 111, 107, 110.5], // accepts above BSL rather than rejecting it
+    [110.5, 110.8, 107, 108],
+    [108, 109, 106, 108],
+  ]);
+  const pivots = {
+    highs: [
+      { price: 110, index: 1, time: bars[1].time, label: "H1" },
+      { price: 109.8, index: 4, time: bars[4].time, label: "H2" },
+    ],
+    lows: [],
+  };
+  const pools = detectLiquidityPools(bars, pivots, 0.5, 3);
+  assert.equal(pools.some((pool) => pool.side === "BSL"), false, "a close accepted beyond the level must not remain a future liquidity pool");
+});
+
+test("liquidity output is limited to one clean, untouched zone per side", () => {
+  const bars = makeBars([
+    [100, 102, 99, 101],
+    [101, 103, 100, 102],
+    [102, 110, 101, 104],
+    [104, 106, 100, 101],
+    [101, 102, 97, 98],
+    [98, 105, 97, 104],
+    [104, 110.2, 103, 106],
+    [106, 107, 101, 102],
+    [102, 104, 99, 100],
+  ]);
+  const pivots = detectSwingPivots(bars, 2, 2);
+  const pools = detectLiquidityPools(bars, pivots, 1, 5);
+  assert.ok(pools.length <= 2);
+  assert.ok(pools.every((pool) => pool.status === "active" && pool.zoneHigh > pool.zoneLow));
+  assert.ok(pools.every((pool) => pool.side === "BSL" ? pool.price > 100 : pool.price < 100));
 });

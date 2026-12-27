@@ -9,7 +9,7 @@
 
 export const AI_LAYERS = [
   { key: "structure", label: "Structure", desc: "HH/HL/LH/LL, BOS, CHoCH" },
-  { key: "liquidity", label: "Liquidity", desc: "BSL, SSL, EQH, EQL, Sweeps, IDM" },
+  { key: "liquidity", label: "Liquidity", desc: "Buy-side and sell-side liquidity zones; confirmed sweeps" },
   { key: "order_block", label: "OB", desc: "Order Blocks" },
   { key: "fvg", label: "FVG", desc: "Fair Value Gaps & CE" },
   { key: "sr", label: "S/R & TL", desc: "Support/Resistance & Trendlines" },
@@ -22,6 +22,7 @@ export const AI_LAYERS = [
 // and projected scenarios) remains available from the AI Layers controls on demand.
 export const DEFAULT_ENABLED_LAYERS = new Set([
   "structure",
+  "liquidity",
   "order_block",
   "fvg",
   "sr",
@@ -158,7 +159,7 @@ export function inferDrawingLayer(d) {
   if (d?.layer) return d.layer;
   const t = d?.type;
   if (t === "event" || t === "bos_line") return "structure";
-  if (t === "liquidity" || t === "inducement") return "liquidity";
+  if (t === "liquidity" || t === "liquidity_zone" || t === "inducement") return "liquidity";
   if (t === "order_block") return "order_block";
   if (t === "fvg") return "fvg";
   if (t === "sr_zone" || t === "trendline") return "sr";
@@ -212,6 +213,7 @@ export function renderOverlays({
 
   const colOf = (d) => {
     if (d.status === "invalidated") return "#6e7a72";
+    if (d.type === "liquidity_zone") return d.liquiditySide === "BSL" ? "#22c55e" : "#ef4444";
     if (d.type === "liquidity" && d.direction === "sell") return "#ef4444";
     if (d.type === "liquidity" && d.direction === "buy") return "#22c55e";
     if (d.type === "inducement") return "#e8c479";
@@ -237,14 +239,14 @@ export function renderOverlays({
         (overlayFilter === "order_block" && t !== "order_block") ||
         (overlayFilter === "bullish_order_block" && !(t === "order_block" && dir === "buy")) ||
         (overlayFilter === "bearish_order_block" && !(t === "order_block" && dir === "sell")) ||
-        (overlayFilter === "liquidity" && t !== "liquidity") ||
+        (overlayFilter === "liquidity" && t !== "liquidity" && t !== "liquidity_zone") ||
         (overlayFilter === "inducement" && t !== "inducement") ||
         (overlayFilter === "premium_discount" && t !== "premium_zone" && t !== "discount_zone" && t !== "range") ||
         (overlayFilter === "events" && t !== "event" && t !== "bos_line") ||
         (overlayFilter === "sr" && t !== "sr_zone" && t !== "trendline") ||
         (overlayFilter === "not_order_block" && t === "order_block") ||
         (overlayFilter === "not_fvg" && t === "fvg") ||
-        (overlayFilter === "not_liquidity" && t === "liquidity")
+        (overlayFilter === "not_liquidity" && (t === "liquidity" || t === "liquidity_zone"))
       ) continue;
 
       const prog = revealProgress ? (revealProgress.get(d) ?? 0) : 1;
@@ -256,7 +258,39 @@ export function renderOverlays({
       ctx.save();
       ctx.lineWidth = isHovered ? 2.1 : 1.15;
 
-      if (t === "liquidity" || t === "range" || t === "inducement") {
+      if (t === "liquidity_zone") {
+        const x1 = resolveTimeX(d.startTime, ts, barTimes, pw, stepSeconds);
+        const x2 = resolveTimeX(d.endTime, ts, barTimes, pw, stepSeconds);
+        const y1 = series.priceToCoordinate(Number(d.priceHigh));
+        const y2 = series.priceToCoordinate(Number(d.priceLow));
+        if (x1 === null || y1 === null || y2 === null) { skipped++; ctx.restore(); continue; }
+        const left = Math.max(0, x1);
+        const right = x2 === null ? pw : Math.min(pw, Math.max(left + 18, x2));
+        const top = Math.min(y1, y2);
+        const hh = Math.max(3, Math.abs(y2 - y1));
+        const ww = Math.max(4, (right - left) * prog);
+        ctx.globalAlpha = d.status === "swept" ? 0.035 : 0.105;
+        ctx.fillStyle = cl;
+        ctx.fillRect(left, top, ww, hh);
+        ctx.globalAlpha = 1;
+        const label = d.label || (d.liquiditySide === "BSL" ? "Buy-side Liquidity" : "Sell-side Liquidity");
+        if (prog >= 0.5 && ww >= 92 && hh >= 15) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(left, top, ww, hh);
+          ctx.clip();
+          ctx.font = "500 7.5px 'DM Mono', monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = cl;
+          ctx.globalAlpha = 0.92;
+          ctx.fillText(label.toUpperCase(), left + ww / 2, top + hh / 2);
+          ctx.restore();
+        }
+        hitBoxes.push({ id: d.id, drawing: d, x: left, y: top, w: ww, h: hh });
+        if (d.id) renderedIds.add(d.id);
+        drawn++;
+      } else if (t === "liquidity" || t === "range" || t === "inducement") {
         const price = Number(d.price);
         const y = series.priceToCoordinate(price);
         if (y === null || !Number.isFinite(price)) { skipped++; ctx.restore(); continue; }

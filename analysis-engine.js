@@ -564,85 +564,96 @@ export function detectStructureEvents(bars, pivots, atrValue) {
 // ICT / Smart Money Concepts: EQH/EQL, Liquidity Pools, FVGs, OBs, Inducement
 // ---------------------------------------------------------------------------
 
-export function detectLiquidityPools(bars, pivots, eqTolerance) {
-  const pools = [];
-  const lastPrice = bars.at(-1)?.close ?? 0;
+export function detectLiquidityPools(bars, pivots, eqTolerance, atrValue = null) {
+  if (!Array.isArray(bars) || bars.length < 8 || !pivots) return [];
+  const lastPrice = Number(bars.at(-1)?.close);
+  const atr = Number(atrValue);
+  if (!Number.isFinite(lastPrice) || lastPrice <= 0) return [];
+  const recentRanges = bars.slice(-14).map((bar, index, rows) => {
+    const previousClose = rows[index - 1]?.close ?? bar.open;
+    return Math.max(bar.high - bar.low, Math.abs(bar.high - previousClose), Math.abs(bar.low - previousClose));
+  }).filter((value) => Number.isFinite(value) && value > 0);
+  const estimatedAtr = recentRanges.length ? recentRanges.reduce((sum, value) => sum + value, 0) / recentRanges.length : lastPrice * 0.001;
+  const volatilityUnit = Number.isFinite(atr) && atr > 0 ? atr : estimatedAtr;
+  const tolerance = Math.max(Number(eqTolerance) || 0, volatilityUnit * 0.025, lastPrice * 0.000001);
+  const candidates = [];
 
-  // Equal Highs (buy-side liquidity clusters)
-  const cluster = (items, side) => {
+  const assess = (side, group, kind) => {
+    if (!group.length) return;
+    const level = side === "BSL"
+      ? Math.max(...group.map((p) => Number(p.price)))
+      : Math.min(...group.map((p) => Number(p.price)));
+    const latestIndex = Math.max(...group.map((p) => Number(p.index)));
+    const firstTime = Math.min(...group.map((p) => Number(p.time)));
+    const laterBars = bars.slice(latestIndex + 1);
+    const firstBreach = laterBars.find((bar) => side === "BSL" ? bar.high > level : bar.low < level);
+    const swept = Boolean(firstBreach) && (side === "BSL" ? firstBreach.close <= level : firstBreach.close >= level);
+    const consumed = Boolean(firstBreach) && !swept;
+    const distance = side === "BSL" ? level - lastPrice : lastPrice - level;
+    const distanceAtr = distance / volatilityUnit;
+    const ageBars = Math.max(0, bars.length - 1 - latestIndex);
+
+    // Only untouched pools on the correct side of price are future liquidity.
+    // A wick rejection is recorded as a completed sweep; a close through is consumed.
+    if (swept || consumed || distance <= 0 || distanceAtr < 0.35 || distanceAtr > 3.5) return;
+
+    const touches = group.length;
+    const displacementScore = Math.min(2, distanceAtr * 0.5);
+    const recencyScore = Math.max(0, 1.5 * (1 - ageBars / Math.min(100, bars.length)));
+    const score = touches * 2 + displacementScore + recencyScore;
+    if (touches < 2 && score < 3.35) return;
+
+    const halfWidth = Math.max(tolerance * 0.35, volatilityUnit * 0.045, lastPrice * 0.000001);
+    candidates.push({
+      kind,
+      side,
+      direction: side === "BSL" ? "sell" : "buy",
+      price: roundPrice(level, 6),
+      zoneLow: roundPrice(level - halfWidth, 6),
+      zoneHigh: roundPrice(level + halfWidth, 6),
+      touches,
+      score: roundPrice(score, 2),
+      startTime: firstTime,
+      status: "active",
+      distancePct: roundPrice(((level - lastPrice) / lastPrice) * 100, 3),
+      distanceAtr: roundPrice(distanceAtr, 2),
+      evidence: `${touches > 1 ? touches + " confirmed equal swing points" : "one confirmed swing point with clear displacement"} form an untouched ${side === "BSL" ? "buy-side" : "sell-side"} liquidity pool ${roundPrice(distanceAtr, 2)} ATR from price; no later wick sweep or candle-close acceptance through the level is present.`,
+    });
+  };
+
+  const collectClusters = (items, side) => {
     const used = new Set();
     for (let i = 0; i < items.length; i++) {
       if (used.has(i)) continue;
       const group = [items[i]];
       used.add(i);
       for (let j = i + 1; j < items.length; j++) {
-        if (used.has(j)) continue;
-        if (Math.abs(items[j].price - items[i].price) <= eqTolerance) {
+        if (!used.has(j) && Math.abs(Number(items[j].price) - Number(items[i].price)) <= tolerance) {
           group.push(items[j]);
           used.add(j);
         }
       }
-      if (group.length >= 2) {
-        const level = side === "BSL"
-          ? Math.max(...group.map((g) => g.price))
-          : Math.min(...group.map((g) => g.price));
-        const firstTime = group[0].time;
-        const latestIdx = Math.max(...group.map((g) => g.index));
-        const laterBars = bars.slice(latestIdx + 1);
-        const swept = side === "BSL"
-          ? laterBars.some((b) => b.high > level)
-          : laterBars.some((b) => b.low < level);
-        pools.push({
-          kind: side === "BSL" ? "EQH" : "EQL",
-          side,
-          direction: side === "BSL" ? "sell" : "buy",
-          price: roundPrice(level, 6),
-          touches: group.length,
-          startTime: firstTime,
-          status: swept ? "swept" : "active",
-          distancePct: lastPrice > 0 ? roundPrice(((level - lastPrice) / lastPrice) * 100, 3) : null,
-          evidence: `${group.length} equal ${side === "BSL" ? "highs" : "lows"} clustered near ${roundPrice(level)} (resting ${side} liquidity pool; ${swept ? "already swept" : "untested"}).`,
-        });
-      }
+      if (group.length >= 2) assess(side, group, side === "BSL" ? "EQH" : "EQL");
     }
   };
 
-  cluster(pivots.highs.slice(-10), "BSL");
-  cluster(pivots.lows.slice(-10), "SSL");
+  collectClusters((pivots.highs || []).slice(-10), "BSL");
+  collectClusters((pivots.lows || []).slice(-10), "SSL");
 
-  // Also include latest untested swing high & swing low
-  const recentHigh = pivots.highs.at(-1);
-  if (recentHigh) {
-    const swept = bars.slice(recentHigh.index + 1).some((b) => b.high > recentHigh.price);
-    pools.push({
-      kind: "BSL",
-      side: "BSL",
-      direction: "sell",
-      price: roundPrice(recentHigh.price, 6),
-      touches: 1,
-      startTime: recentHigh.time,
-      status: swept ? "swept" : "active",
-      distancePct: lastPrice > 0 ? roundPrice(((recentHigh.price - lastPrice) / lastPrice) * 100, 3) : null,
-      evidence: `Prior confirmed swing high (${recentHigh.label}) at ${roundPrice(recentHigh.price)}${swept ? " — already swept" : " — buy-side liquidity reference"}.`,
-    });
-  }
-  const recentLow = pivots.lows.at(-1);
-  if (recentLow) {
-    const swept = bars.slice(recentLow.index + 1).some((b) => b.low < recentLow.price);
-    pools.push({
-      kind: "SSL",
-      side: "SSL",
-      direction: "buy",
-      price: roundPrice(recentLow.price, 6),
-      touches: 1,
-      startTime: recentLow.time,
-      status: swept ? "swept" : "active",
-      distancePct: lastPrice > 0 ? roundPrice(((recentLow.price - lastPrice) / lastPrice) * 100, 3) : null,
-      evidence: `Prior confirmed swing low (${recentLow.label}) at ${roundPrice(recentLow.price)}${swept ? " — already swept" : " — sell-side liquidity reference"}.`,
-    });
+  // A single swing is admitted only when it is confirmed, untouched and has
+  // moved at least 0.35 ATR away from price; duplicate cluster levels are skipped.
+  for (const [side, pivot] of [["BSL", pivots.highs?.at(-1)], ["SSL", pivots.lows?.at(-1)]]) {
+    if (!pivot) continue;
+    const alreadyClustered = candidates.some((pool) => pool.side === side && Math.abs(pool.price - pivot.price) <= tolerance * 1.5);
+    if (!alreadyClustered) assess(side, [pivot], side);
   }
 
-  return pools.sort((a, b) => Math.abs((a.distancePct ?? 999)) - Math.abs((b.distancePct ?? 999)));
+  // One highest-quality, nearest valid pool per side keeps the chart deliberate.
+  const bestBySide = ["BSL", "SSL"].map((side) =>
+    candidates.filter((pool) => pool.side === side)
+      .sort((a, b) => b.score - a.score || a.distanceAtr - b.distanceAtr)[0]
+  ).filter(Boolean);
+  return bestBySide.sort((a, b) => a.side.localeCompare(b.side));
 }
 
 export function detectFVGs(bars, atrValue, maxCount = 6) {
@@ -936,21 +947,25 @@ export function detectTrendlines(pivots) {
       evidence: `Connects confirmed swing highs ${a.label} (${roundPrice(a.price)}) → ${b.label} (${roundPrice(b.price)}).`,
     });
   }
+  // Keep rising support when it adds clear structure. Falling-low trendline
+  // annotations are intentionally omitted from the clean chart; liquidity
+  // pools below price are represented by the dedicated sell-side zone layer.
   const lastL = pivots.lows.slice(-3);
   if (lastL.length >= 2) {
     const a = lastL.at(-2);
     const b = lastL.at(-1);
-    const slope = b.price > a.price ? "ascending" : b.price < a.price ? "descending" : "flat";
-    lines.push({
-      id: `tl-low-${a.time}-${b.time}`,
-      kind: slope === "ascending" ? "support_trendline" : "falling_lows_line",
-      direction: slope === "ascending" ? "buy" : "neutral",
-      p1: { time: a.time, price: roundPrice(a.price, 6) },
-      p2: { time: b.time, price: roundPrice(b.price, 6) },
-      slope,
-      label: slope === "ascending" ? "Ascending Support TL" : slope === "descending" ? "Falling Lows TL" : "Horizontal Support",
-      evidence: `Connects confirmed swing lows ${a.label} (${roundPrice(a.price)}) → ${b.label} (${roundPrice(b.price)}).`,
-    });
+    if (b.price > a.price) {
+      lines.push({
+        id: `tl-low-${a.time}-${b.time}`,
+        kind: "support_trendline",
+        direction: "buy",
+        p1: { time: a.time, price: roundPrice(a.price, 6) },
+        p2: { time: b.time, price: roundPrice(b.price, 6) },
+        slope: "ascending",
+        label: "Ascending Support TL",
+        evidence: `Connects confirmed rising swing lows ${a.label} (${roundPrice(a.price)}) → ${b.label} (${roundPrice(b.price)}).`,
+      });
+    }
   }
   return lines;
 }
@@ -1079,7 +1094,7 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
   const pivotSpan = STRATEGY_CONFIG.structure.pivotConfirmationBars[timeframe] ?? 2;
   const pivots = detectSwingPivots(bars, pivotSpan, pivotSpan);
   const structureInfo = detectStructureEvents(bars, pivots, atrValue);
-  const liquidityPools = detectLiquidityPools(bars, pivots, pivots.eqTolerance);
+  const liquidityPools = detectLiquidityPools(bars, pivots, pivots.eqTolerance, atrValue);
   const fvgs = detectFVGs(bars, atrValue, 5);
   const orderBlocks = detectOrderBlocks(bars, structureInfo.events, 4);
   const dealingRange = detectDealingRange(bars, Math.min(40, bars.length));
@@ -1191,38 +1206,29 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
     });
   }
 
-  // 3. Liquidity Pools (BSL / SSL / EQH / EQL)
-  for (const pool of liquidityPools.slice(0, 2)) {
+  // 3. Best untouched liquidity pools only: one BSL and one SSL zone maximum.
+  for (const pool of liquidityPools) {
     drawings.push({
-      id: `${timeframe}-liq-${pool.kind}-${pool.startTime}`,
+      id: `${timeframe}-liq-zone-${pool.side}-${pool.startTime}`,
       layer: "liquidity",
-      type: "liquidity",
+      type: "liquidity_zone",
       timeframe,
+      side: pool.side,
+      liquiditySide: pool.side,
       price: pool.price,
+      priceLow: pool.zoneLow,
+      priceHigh: pool.zoneHigh,
       startTime: pool.startTime,
       endTime,
       direction: pool.direction,
-      label: pool.kind === "EQH" || pool.kind === "EQL" ? `${pool.kind} (${pool.touches}x)` : pool.kind,
-      status: pool.status,
+      label: pool.side === "BSL" ? "Buy-side Liquidity" : "Sell-side Liquidity",
+      status: "active",
+      qualityScore: pool.score,
       evidence: pool.evidence,
     });
   }
 
-  if (inducement) {
-    drawings.push({
-      id: `${timeframe}-inducement-${inducement.time}`,
-      layer: "liquidity",
-      type: "inducement",
-      timeframe,
-      price: inducement.price,
-      startTime: inducement.time,
-      endTime,
-      direction: inducement.direction,
-      label: "IDM",
-      status: "heuristic",
-      evidence: inducement.evidence,
-    });
-  }
+  // Inducement remains available in analysis diagnostics but is not plotted; keep the liquidity layer clean.
 
   // 4. Dealing Range / Premium / Discount / EQ
   if (dealingRange) {

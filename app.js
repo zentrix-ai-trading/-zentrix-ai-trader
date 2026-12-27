@@ -7,12 +7,12 @@ import {
   analyzeTimeframe,
   analyzeMultiTimeframe,
   formatPrice,
-} from "./analysis-engine.js";
+} from "./analysis-engine.js?liquidity-zones-20261227a";
 import {
   DEFAULT_ENABLED_LAYERS,
   renderOverlays,
   snapTimestampToBar,
-} from "./drawing-engine.js?v=clean-overlay-20261227";
+} from "./drawing-engine.js?v=liquidity-zones-20261227a";
 import {
   SETUP_STATUS_META,
   createSetupRecord,
@@ -930,7 +930,7 @@ async function animateAIDrawings(prompt=""){
  // not the stored engine drawings, so animate exactly what is on screen.
  const aiOnly=aiOverlaySelection.includes("__ai_structure_only__");
  const stored=aiOnly?[]:currentTimeframeDrawings().filter(d=>
-  (wantsLiquidity&&d.type==="liquidity")||
+  (wantsLiquidity&&(d.type==="liquidity"||d.type==="liquidity_zone"))||
   (wantsRange&&(["range","premium_zone","discount_zone"].includes(d.type)))||
   (wantsFvg&&d.type==="fvg")||(wantsOB&&d.type==="order_block")||
   (wantsStructure&&d.type==="event")
@@ -943,7 +943,7 @@ async function animateAIDrawings(prompt=""){
   const label=d.label||d.event||d.type;
   if(d.type==="liquidity"||d.type==="range"){
    if(ok(d.startTime,d.price)&&ok(endOf(d),d.price))plan.push({d,label,points:[{time:Number(d.startTime),price:Number(d.price)},{time:endOf(d),price:Number(d.price)}]});
-  }else if(["fvg","order_block","premium_zone","discount_zone"].includes(d.type)){
+  }else if(["liquidity_zone","fvg","order_block","premium_zone","discount_zone"].includes(d.type)){
    if(ok(d.startTime,d.priceHigh)&&ok(endOf(d),d.priceLow))plan.push({d,label,points:[{time:Number(d.startTime),price:Number(d.priceHigh)},{time:endOf(d),price:Number(d.priceLow)}]});
   }else if(d.type==="event"){
    // Only trace events that drawChartOverlays() can actually place on the loaded candles.
@@ -1645,7 +1645,7 @@ function overlayFollowup(prompt){
  aiOverlaySelection=structures?["liquidity","range","fvg","order_block","event","bos_line","sr_zone","trendline","inducement","premium_zone","discount_zone"]:[];
  overlayFilter=structures||/\ball\b/.test(p)?"all":sr?"sr":ob?(bear?"bearish_order_block":bull?"bullish_order_block":"order_block"):fvg?"fvg":liq?"liquidity":ind?"inducement":pd?"premium_discount":"events";
  drawChartOverlays();const shown={...lastOverlayStats};
- const matches=currentTimeframeDrawings().filter(d=>overlayFilter==="all"?true:overlayFilter==="sr"?(d.type==="sr_zone"||d.type==="trendline"):overlayFilter==="bearish_order_block"?d.type==="order_block"&&d.direction==="sell":overlayFilter==="bullish_order_block"?d.type==="order_block"&&d.direction==="buy":overlayFilter==="events"?(d.type==="event"||d.type==="bos_line"):overlayFilter==="premium_discount"?(d.type==="premium_zone"||d.type==="discount_zone"||d.type==="range"):d.type===overlayFilter);
+ const matches=currentTimeframeDrawings().filter(d=>overlayFilter==="all"?true:overlayFilter==="sr"?(d.type==="sr_zone"||d.type==="trendline"):overlayFilter==="bearish_order_block"?d.type==="order_block"&&d.direction==="sell":overlayFilter==="bullish_order_block"?d.type==="order_block"&&d.direction==="buy":overlayFilter==="events"?(d.type==="event"||d.type==="bos_line"):overlayFilter==="premium_discount"?(d.type==="premium_zone"||d.type==="discount_zone"||d.type==="range"):(overlayFilter==="liquidity"?(d.type==="liquidity"||d.type==="liquidity_zone"):d.type===overlayFilter));
  if(!why&&matches.length&&chartHasData){
   drawChartOverlays();
   animateAIDrawings(raw).catch(err=>console.warn("ZENTRIX chart drawing animation failed",err));
