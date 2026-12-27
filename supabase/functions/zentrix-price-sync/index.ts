@@ -158,23 +158,69 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = await req.json();
+    const apiKey = String(Deno.env.get("SIFTINGIO_API_KEY") ?? "").trim();
+    if (!apiKey) return reply({ error:"SiftingIO is not configured. Add SIFTINGIO_API_KEY to Supabase Edge Function Secrets." },503);
+    const { data: source, error: sourceError } = await admin.from("data_sources")
+      .select("id").eq("provider","SiftingIO").eq("data_category","price").single();
+    if (sourceError || !source) throw new Error("SiftingIO price source record is missing.");
+
+    // Protected scheduled full refresh: all seven confirmed SiftingIO symbols and
+    // every UI timeframe. Index aliases are excluded until provider mapping is proven.
+    if (isCron && body?.all_active_markets === true) {
+      const baseTimeframes = frames.map(x=>x.timeframe);
+      const summary: Record<string,Record<string,number>> = {};
+      for (const [market,spec] of Object.entries(symbols)) {
+        const marketRows: Record<string,any[]> = {};
+        summary[market] = {};
+        for (const tf of baseTimeframes) {
+          const frame=frames.find(x=>x.timeframe===tf)!;
+          const fetched=await fetchBars(apiKey,market,spec,frame);
+          if (!fetched.candles.length) throw new Error("No completed "+tf+" candles for "+market+" in scheduled full refresh.");
+          const rows=fetched.candles.map(row=>({
+            instrument_symbol:market,source_id:source.id,timeframe:tf,
+            observed_at:new Date(row.closeTime).toISOString(),received_at:new Date().toISOString(),
+            open_price:row.o,high_price:row.h,low_price:row.l,close_price:row.c,last_price:row.c,
+            tick_volume:row.volume,is_delayed:false,quality_status:"valid",
+            raw_metadata:{provider_name:"SiftingIO",provider_symbol:spec.providerSymbol,asset_class:spec.assetClass,
+              provider_timezone:"UTC",candle_open:new Date(row.openTime).toISOString(),closed_candle:true,
+              price_component:"aggregated_reference",volume_semantics:spec.assetClass==="stocks"?"shares":spec.assetClass==="forex"?"comparable_source_average_or_zero":"comparable_source_average"}
+          }));
+          const {error}=await admin.from("market_data").upsert(rows,{onConflict:"source_id,instrument_symbol,timeframe,observed_at"});
+          if(error) throw new Error("Scheduled write failed for "+market+" "+tf+": "+error.message);
+          marketRows[tf]=rows;summary[market][tf]=rows.length;
+        }
+        const hourly=marketRows["1h"].map(r=>({openTime:Date.parse(r.raw_metadata.candle_open),closeTime:Date.parse(r.observed_at),
+          o:Number(r.open_price),h:Number(r.high_price),l:Number(r.low_price),c:Number(r.close_price),volume:r.tick_volume}));
+        const four=aggregate4h(hourly,Date.now(),spec.assetClass);
+        if(four.length){
+          const rows=four.map(row=>({instrument_symbol:market,source_id:source.id,timeframe:"4h",
+            observed_at:new Date(row.closeTime).toISOString(),received_at:new Date().toISOString(),
+            open_price:row.o,high_price:row.h,low_price:row.l,close_price:row.c,last_price:row.c,
+            tick_volume:row.volume,is_delayed:false,quality_status:"valid",
+            raw_metadata:{provider_name:"SiftingIO",provider_symbol:spec.providerSymbol,asset_class:spec.assetClass,
+              provider_timezone:"UTC",candle_open:new Date(row.openTime).toISOString(),closed_candle:true,
+              price_component:"aggregated_reference",derived_from:"SiftingIO 1h OHLCV",constituent_count:4}}));
+          const {error}=await admin.from("market_data").upsert(rows,{onConflict:"source_id,instrument_symbol,timeframe,observed_at"});
+          if(error) throw new Error("Scheduled write failed for "+market+" 4h: "+error.message);
+          summary[market]["4h"]=rows.length;
+        }
+      }
+      await admin.from("data_sources").update({status:"connected",last_success_at:new Date().toISOString(),
+        last_error_at:null,last_error_summary:null}).eq("id",source.id);
+      return reply({ok:true,provider:"SiftingIO",scheduled_full_refresh:true,markets:Object.keys(symbols),
+        timeframes:[...baseTimeframes,"4h"],stored:summary,
+        note:"Full SiftingIO reference-data refresh. US100/NASDAQ are not included because direct index symbol coverage is not yet verified."});
+    }
     const symbol = String(body?.symbol ?? "").trim().toUpperCase();
     const spec = symbols[symbol];
     if (!spec) return reply({ error: "Symbol not supported by SiftingIO routing.", supported: Object.keys(symbols) }, 400);
     const requested: string[] = Array.isArray(body?.timeframes)
       ? Array.from(new Set<string>((body.timeframes as unknown[]).map((x: unknown) => String(x))))
-      : body?.timeframe ? [String(body.timeframe)] : ["1m","5m","1h"];
+      : body?.timeframe ? [String(body.timeframe)] : [...frames.map(x=>x.timeframe),"4h"];
     const allowed = [...frames.map(x=>x.timeframe),"4h"];
     const invalid = requested.filter(x=>!allowed.includes(x));
     if (!requested.length || requested.length>7 || invalid.length) return reply({ error:"Invalid timeframe request", unsupported_timeframes:invalid, supported_timeframes:allowed },400);
     const selected = requested;
-    const apiKey = String(Deno.env.get("SIFTINGIO_API_KEY") ?? "").trim();
-    if (!apiKey) return reply({ error:"SiftingIO is not configured. Add SIFTINGIO_API_KEY to Supabase Edge Function Secrets." },503);
-
-    const { data: source, error: sourceError } = await admin.from("data_sources")
-      .select("id").eq("provider","SiftingIO").eq("data_category","price").single();
-    if (sourceError || !source) throw new Error("SiftingIO price source record is missing.");
-
     const now = Date.now();
     const checks = await Promise.all(selected.map(async tf => {
       const { data, error } = await admin.from("market_data")
