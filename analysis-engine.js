@@ -607,7 +607,7 @@ export function detectLiquidityPools(bars, pivots, eqTolerance, atrValue = null)
     candidates.push({
       kind,
       side,
-      direction: side === "BSL" ? "buy" : "sell",
+      direction: side === "BSL" ? "sell" : "buy",
       price: roundPrice(level, 6),
       zoneLow: roundPrice(level - halfWidth, 6),
       zoneHigh: roundPrice(level + halfWidth, 6),
