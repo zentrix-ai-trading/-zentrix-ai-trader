@@ -558,6 +558,13 @@ export function renderOverlays({
           drawTag(ctx, `${isLong ? "LONG" : "SHORT"} 1:${ratio} · E ${fmtCompactPrice(entry)}`, left + 4, y1 - 3, directionColor, pw, height);
           drawTag(ctx, `TP ${fmtCompactPrice(target)}`, left + 4, yTP + (isLong ? 14 : -3), directionColor, pw, height);
           drawTag(ctx, `SL ${fmtCompactPrice(stop)}`, left + 4, y2 + (isLong ? -3 : 14), "#ef8787", pw, height);
+          if(d.id===selectedUserDrawingId){
+            const handleX=left+ww/2;
+            ctx.fillStyle="#f4f7f4";ctx.strokeStyle=directionColor;ctx.lineWidth=2;
+            ctx.beginPath();ctx.arc(handleX,yTP,5.5,0,Math.PI*2);ctx.fill();ctx.stroke();
+            ctx.beginPath();ctx.arc(x1,y1,5,0,Math.PI*2);ctx.fill();ctx.stroke();
+            ctx.beginPath();ctx.arc(x2,y2,5,0,Math.PI*2);ctx.fill();ctx.stroke();
+          }
         } else {
           drawTag(ctx, isLong ? "SL must be below Entry" : "SL must be above Entry", left + 4, y1 - 3, "#ef8787", pw, height);
         }
