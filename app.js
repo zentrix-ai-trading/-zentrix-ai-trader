@@ -217,7 +217,7 @@ function updateMtfMatrixUI(analysis){
  if(cond&&activeFrame?.marketCondition?.label){
   cond.classList.remove("hidden","good","warn","bad","muted");
   const c=activeFrame.marketCondition.condition;
-  cond.classList.add(c==="trending_bullish"?"good":c==="trending_bearish"?"bad":c==="consolidating"||c==="range_bound"?"warn":"muted");
+  cond.classList.add(c==="trending_bullish"?"good":c==="trending_bearish"?"bad":c==="range_bound"?(activeFrame.direction==="sell"?"bad":activeFrame.direction==="buy"?"good":"warn"):c==="consolidating"?"warn":"muted");
   cond.textContent=activeFrame.marketCondition.label.toUpperCase();
  }else if(cond){cond.classList.add("hidden");}
 }
@@ -364,13 +364,13 @@ function refreshConversationSelect(selectedId=activeConversationId){
  }
  if(selectedId&&chatConversations.some(item=>item.id===selectedId))select.value=selectedId;
  select.disabled=chatConversations.length===0;
- const remove=$("delete-chat");if(remove)remove.disabled=true;
+
 }
 async function deleteCurrentConversation(id=activeConversationId){
- if(!id||!currentSession?.user?.id)return;
- const conversation=chatConversations.find(item=>item.id===id);if(!conversation)return;
+ if(!id||!currentSession?.user?.id)return false;
+ const conversation=chatConversations.find(item=>item.id===id);if(!conversation)return false;
  const title=(conversation.title||"New chat").slice(0,70);
- if(!window.confirm("Permanently delete \""+title+"\" and all its messages and saved chart drawings? This cannot be undone."))return;
+ if(!window.confirm("Permanently delete \""+title+"\" and all its messages and saved chart drawings? This cannot be undone."))return false;
  if(chatSaveTimer){clearTimeout(chatSaveTimer);chatSaveTimer=null;await persistCurrentChat();}
  const {error}=await supabase.from("chat_conversations").delete().eq("id",id).eq("user_id",currentSession.user.id);
  if(error)throw error;
@@ -378,6 +378,7 @@ async function deleteCurrentConversation(id=activeConversationId){
  chatConversations=chatConversations.filter(item=>item.id!==id);
  refreshConversationSelect();
  if(id===activeConversationId){activeConversationId=null;userDrawings=[];aiStructureDrawings=[];aiOverlaySelection=[];latestAnalysis=null;selectedUserDrawingId=null;drawingDraft=null;if(chatConversations.length)await loadConversation(chatConversations[0].id);else await createNewConversation();}
+ return true;
 }
 async function loadConversationList(){
  const {data,error}=await supabase.from("chat_conversations")
@@ -441,7 +442,7 @@ async function initChatHistory(){
 }
 $("conversation-select")?.addEventListener("change",()=>{const id=$("conversation-select").value;if(id&&id!==activeConversationId)loadConversation(id).catch(error=>console.warn("Could not restore saved chat",error));});
 $("new-chat")?.addEventListener("click",()=>createNewConversation().catch(error=>addMessage("assistant","CHAT HISTORY","A new chat could not be created: "+(error?.message||"Unknown error"))));
-$("delete-chat")?.addEventListener("click",()=>deleteCurrentConversation().catch(error=>addMessage("assistant","CHAT HISTORY","The conversation could not be deleted: "+(error?.message||"Unknown error"))));
+
 function setChartMessage(html){$("chart-empty").style.display="grid";$("chart-empty").innerHTML=html;}
 function showAuth(){$("auth-view").classList.remove("hidden");$("workspace").classList.add("hidden");$("signout").classList.add("hidden");setPill("SIGNED OUT");}
 function subscribeMarketData(){
@@ -1413,10 +1414,11 @@ async function loadFundamentals(symbol=selectedSymbol(),force=false){
  const head=document.createElement("header");head.className="archive-head";head.innerHTML='<div><small>CHAT ARCHIVE</small><h3>Choose conversation</h3></div><button type="button" class="archive-close" aria-label="Close archive">×</button>';
  const list=document.createElement("div");list.className="archive-list";list.setAttribute("role","listbox");list.setAttribute("aria-label","Saved conversations");
  const close=()=>{dialog.classList.remove("open");if(dialog.open)dialog.close();trigger.setAttribute("aria-expanded","false");};
- const sync=()=>{const opt=native.selectedOptions[0];trigger.innerHTML='<small>CHAT ARCHIVE</small><strong>'+esc(opt?.textContent||"Select saved chat")+'</strong>';list.querySelectorAll("button").forEach(b=>{const active=b.dataset.value===native.value;b.classList.toggle("selected",active);b.setAttribute("aria-selected",String(active));});trigger.disabled=native.disabled;};
- const rebuild=()=>{list.replaceChildren();[...native.options].forEach(opt=>{const row=document.createElement("div");row.className="archive-row";row.setAttribute("role","option");row.dataset.value=opt.value;row.setAttribute("aria-selected",String(opt.value===native.value));const choose=document.createElement("button");choose.type="button";choose.className="archive-chat-choice";choose.textContent=opt.textContent||"Saved conversation";choose.addEventListener("click",()=>{native.value=opt.value;native.dispatchEvent(new Event("change",{bubbles:true}));sync();close();});const trash=document.createElement("button");trash.type="button";trash.className="archive-trash";trash.setAttribute("aria-label","Delete conversation "+(opt.textContent||"Saved conversation"));trash.title="Delete this conversation";trash.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg>';trash.addEventListener("click",async e=>{e.stopPropagation();try{await deleteCurrentConversation(opt.value);rebuild();}catch(error){addMessage("assistant","CHAT HISTORY","The conversation could not be deleted: "+(error?.message||"Unknown error"));}});row.append(choose,trash);list.append(row);});sync();};
+ const sync=()=>{const opt=native.selectedOptions[0];trigger.innerHTML='<small>CHAT ARCHIVE</small><strong>'+esc(opt?.textContent||"Select saved chat")+'</strong>';list.querySelectorAll(".archive-chat-choice").forEach(b=>{const active=b.dataset.value===native.value;b.classList.toggle("selected",active);b.setAttribute("aria-selected",String(active));});trigger.disabled=native.disabled;};
+ const rebuild=()=>{list.replaceChildren();[...native.options].forEach(opt=>{const row=document.createElement("div");row.className="archive-row";row.setAttribute("role","option");row.dataset.value=opt.value;row.setAttribute("aria-selected",String(opt.value===native.value));const choose=document.createElement("button");choose.type="button";choose.className="archive-chat-choice";choose.dataset.value=opt.value;choose.setAttribute("aria-selected",String(opt.value===native.value));choose.textContent=opt.textContent||"Saved conversation";choose.addEventListener("click",()=>{native.value=opt.value;native.dispatchEvent(new Event("change",{bubbles:true}));sync();close();});const trash=document.createElement("button");trash.type="button";trash.className="archive-trash";trash.setAttribute("aria-label","Delete conversation "+(opt.textContent||"Saved conversation"));trash.title="Delete this conversation";trash.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg>';trash.addEventListener("click",async e=>{e.stopPropagation();try{const deleted=await deleteCurrentConversation(opt.value);if(deleted)rebuild();}catch(error){addMessage("assistant","CHAT HISTORY","The conversation could not be deleted: "+(error?.message||"Unknown error"));}});row.append(choose,trash);list.append(row);});sync();};
  trigger.addEventListener("click",()=>{if(native.disabled)return;rebuild();dialog.showModal();dialog.classList.add("open");trigger.setAttribute("aria-expanded","true");});
  dialog.addEventListener("click",e=>{if(e.target===dialog)close();});
+ dialog.addEventListener("close",()=>{dialog.classList.remove("open");trigger.setAttribute("aria-expanded","false");});
  head.querySelector(".archive-close").addEventListener("click",close);
  native.addEventListener("change",sync);
  native.classList.add("archive-native");native.insertAdjacentElement("beforebegin",trigger);document.body.append(dialog);dialog.append(head,list);sync();
