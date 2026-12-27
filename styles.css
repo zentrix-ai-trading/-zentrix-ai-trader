@@ -1178,3 +1178,18 @@ body{--z-spot-x:50%;--z-spot-y:22%}body::before{will-change:transform,opacity;an
   border-color:rgba(245,158,11,.78)!important;
   box-shadow:0 0 14px rgba(245,158,11,.22),inset 0 1px rgba(251,191,36,.18)!important;
 }
+
+
+/* Instrument identity in the chart's upper-left header.
+   The ticker and readable instrument name are updated from the selected market,
+   so all nine market choices keep their own identity. */
+.chart-instrument-heading{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0}
+.chart-instrument-heading #chart-symbol{display:block;font:700 13px var(--z-display,Manrope,sans-serif);letter-spacing:.035em;color:#a7f3d0}
+.chart-instrument-heading #chart-instrument-name{display:block;font:600 12px var(--z-ui,Manrope,sans-serif);letter-spacing:.005em;line-height:1.3;color:#edf7ef}
+.chart-instrument-heading #chart-meta{display:block;margin-top:1px;font:500 8px 'DM Mono',monospace;letter-spacing:.025em;color:#8ea395}
+@media(max-width:600px){
+ .chart-instrument-heading{gap:2px}
+ .chart-instrument-heading #chart-symbol{font-size:11px}
+ .chart-instrument-heading #chart-instrument-name{font-size:10px;line-height:1.25}
+ .chart-instrument-heading #chart-meta{font-size:7px}
+}
