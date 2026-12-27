@@ -91,7 +91,13 @@ function aggregate4h(hourBars: any[], now: number, assetClass = "") {
       c: group[3].c, volume: group.reduce((sum,x)=>sum+(Number(x.volume)||0),0) }];
   });
 }
-let lastSiftingRequestAt = 0;\nasync function throttleSiftingRequests() {\n  const waitMs = Math.max(0, 1_100 - (Date.now() - lastSiftingRequestAt));\n  if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));\n  lastSiftingRequestAt = Date.now();\n}\nasync function fetchBars(key: string, symbol: string, spec: {path:string;providerSymbol:string}, frame: Frame) {
+let lastSiftingRequestAt = 0;
+async function throttleSiftingRequests() {
+  const waitMs = Math.max(0, 1_100 - (Date.now() - lastSiftingRequestAt));
+  if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
+  lastSiftingRequestAt = Date.now();
+}
+async function fetchBars(key: string, symbol: string, spec: {path:string;providerSymbol:string}, frame: Frame) {
   const baseUrl = new URL(`https://api.sifting.io/v1/hist/${spec.path}/${encodeURIComponent(spec.providerSymbol)}/bars`);
   baseUrl.searchParams.set("interval", frame.interval);
   // Bound the requested window to recent chart history, then follow SiftingIO's
