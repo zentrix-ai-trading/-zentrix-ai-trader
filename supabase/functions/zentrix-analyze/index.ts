@@ -363,6 +363,12 @@ function structure(bars: Bar[], timeframe: string): StructureResult {
     : lastTwoHighs[1] < lastTwoHighs[0] && lastTwoLows[1] < lastTwoLows[0] ? "bearish" : "neutral"
     : "unknown";
   const previousClose = bars[bars.length - 2]?.close ?? last.close;
+  const recentTrueRanges: number[] = [];
+  for (let i = Math.max(1, bars.length - 15); i < bars.length; i++) {
+    const current = bars[i], previous = bars[i - 1];
+    recentTrueRanges.push(Math.max(current.high - current.low, Math.abs(current.high - previous.close), Math.abs(current.low - previous.close)));
+  }
+  const atr14 = recentTrueRanges.length ? recentTrueRanges.reduce((sum, value) => sum + value, 0) / recentTrueRanges.length : null;
   const aboveHigh = Number.isFinite(prevHigh) && last.close > prevHigh;
   const belowLow = Number.isFinite(prevLow) && last.close < prevLow;
   const breakUp = aboveHigh && previousClose <= prevHigh;
@@ -376,34 +382,56 @@ function structure(bars: Bar[], timeframe: string): StructureResult {
   let fvg: null | { direction: string; low: number; high: number; startTime: number; status: string; evidence: string } = null;
   const scanStart = Math.max(2, bars.length - 30);
   for (let i = scanStart; i < bars.length; i++) {
-    const a = bars[i - 2], c = bars[i];
-    if (a.high < c.low) {
-      const low = a.high, high = c.low, later = bars.slice(i + 1);
-      const fullyFilled = later.some(b => b.low <= low), touched = later.some(b => b.low <= high);
-      if (!fullyFilled) fvg = { direction: "buy", low, high, startTime: a.time, status: touched ? "partially_mitigated" : "active", evidence: "Three-candle bullish imbalance: the first candle high is below the third candle low." };
+    const a = bars[i - 2], middle = bars[i - 1], third = bars[i];
+    if (!atr14 || atr14 <= 0) continue;
+    const displacement = Math.abs(middle.close - middle.open) >= atr14 * 1.1;
+    if (a.high < third.low && middle.close > middle.open && displacement) {
+      const low = a.high, high = third.low, later = bars.slice(i + 1);
+      const gapSize = high - low;
+      const touched = later.some(b => b.low <= high);
+      const fullyFilled = later.some(b => b.low <= low);
+      if (gapSize >= atr14 * 0.15 && !touched && !fullyFilled) {
+        fvg = { direction: "buy", low, high, startTime: a.time, status: "active",
+          evidence: "Untouched three-candle bullish imbalance; gap is at least 0.15 ATR and the middle candle has bullish displacement of at least 1.1 ATR." };
+      }
     }
-    if (a.low > c.high) {
-      const low = c.high, high = a.low, later = bars.slice(i + 1);
-      const fullyFilled = later.some(b => b.high >= high), touched = later.some(b => b.high >= low);
-      if (!fullyFilled) fvg = { direction: "sell", low, high, startTime: a.time, status: touched ? "partially_mitigated" : "active", evidence: "Three-candle bearish imbalance: the first candle low is above the third candle high." };
+    if (a.low > third.high && middle.close < middle.open && displacement) {
+      const low = third.high, high = a.low, later = bars.slice(i + 1);
+      const gapSize = high - low;
+      const touched = later.some(b => b.high >= low);
+      const fullyFilled = later.some(b => b.high >= high);
+      if (gapSize >= atr14 * 0.15 && !touched && !fullyFilled) {
+        fvg = { direction: "sell", low, high, startTime: a.time, status: "active",
+          evidence: "Untouched three-candle bearish imbalance; gap is at least 0.15 ATR and the middle candle has bearish displacement of at least 1.1 ATR." };
+      }
     }
   }
-  const bullishFvg = Boolean(fvg && fvg.direction === "buy");
-  const bearishFvg = Boolean(fvg && fvg.direction === "sell");
+  const bullishFvg = Boolean(fvg && fvg.status === "active" && fvg.direction === "buy");
+  const bearishFvg = Boolean(fvg && fvg.status === "active" && fvg.direction === "sell");
   const direction = aboveHigh || sweepLow ? "buy" : belowLow || sweepHigh ? "sell" : priorTrend === "bullish" ? "buy" : priorTrend === "bearish" ? "sell" : "none";
   let orderBlock: null | { low: number; high: number; startTime: number; status: string; evidence: string } = null;
-  if (breakUp || breakDown) {
+  if ((breakUp || breakDown) && atr14 && atr14 > 0) {
     const breakDirection = breakUp ? "buy" : "sell";
+    const breakBody = Math.abs(last.close - last.open);
+    const directionalDisplacement = breakDirection === "buy"
+      ? last.close > last.open && breakBody >= atr14 * 0.9
+      : last.close < last.open && breakBody >= atr14 * 0.9;
     const from = Math.max(0, bars.length - 12);
     let idx = -1;
-    for (let i = bars.length - 2; i >= from; i--) {
-      const opposite = breakDirection === "buy" ? bars[i].close < bars[i].open : bars[i].close > bars[i].open;
-      if (opposite) { idx = i; break; }
+    if (directionalDisplacement) {
+      for (let i = bars.length - 2; i >= from; i--) {
+        const opposite = breakDirection === "buy" ? bars[i].close < bars[i].open : bars[i].close > bars[i].open;
+        if (opposite) { idx = i; break; }
+      }
     }
     if (idx >= 0) {
       const ob = bars[idx];
-      const invalidated = breakDirection === "buy" ? bars.slice(idx + 1).some(b => b.low < ob.low) : bars.slice(idx + 1).some(b => b.high > ob.high);
-      if (!invalidated) orderBlock = { low: ob.low, high: ob.high, startTime: ob.time, status: "active", evidence: "Last opposing candle before the newly confirmed directional structure break; invalidated if price breaches its far edge." };
+      const later = bars.slice(idx + 1);
+      const invalidated = breakDirection === "buy" ? later.some(b => b.low < ob.low) : later.some(b => b.high > ob.high);
+      // The immediate displacement candle is part of the OB's creation, not a retest.
+      const retested = bars.slice(idx + 2).some(b => b.low <= ob.high && b.high >= ob.low);
+      if (!invalidated && !retested) orderBlock = { low: ob.low, high: ob.high, startTime: ob.time, status: "active",
+        evidence: "Untested last opposing candle before a confirmed close-through structure break with at least 0.9 ATR directional displacement; removed after far-edge invalidation or subsequent zone retest." };
     }
   }
   const seconds = ({ "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400, "1d": 86400 } as Record<string, number>)[timeframe] ?? 60;
