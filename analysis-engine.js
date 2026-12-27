@@ -1122,8 +1122,9 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
   const endTime = last.time + step * 16;
   const drawings = [];
 
-  // 1. Structure Swing Labels (last 6 confirmed swings)
-  for (const sw of pivots.sequence.slice(-6)) {
+  // 1. Structure Swing Labels — keep only the latest four confirmed pivots.
+  // Full pivot history remains available to the analysis calculations; this is a visual limit only.
+  for (const sw of pivots.sequence.slice(-4)) {
     drawings.push({
       id: `${timeframe}-sw-${sw.time}-${sw.kind}`,
       layer: "structure",
@@ -1139,8 +1140,8 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
     });
   }
 
-  // 2. Confirmed BOS / CHoCH & Sweep events (last 4)
-  for (const ev of structureInfo.events.slice(-4)) {
+  // 2. Confirmed BOS / CHoCH — show the two most recent structural breaks.
+  for (const ev of structureInfo.events.slice(-2)) {
     drawings.push({
       id: `${timeframe}-${ev.type}-${ev.time}-${ev.direction}`,
       layer: "structure",
@@ -1157,7 +1158,7 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
       evidence: ev.evidence,
     });
   }
-  for (const sw of structureInfo.sweeps.slice(-3)) {
+  for (const sw of structureInfo.sweeps.slice(-1)) {
     drawings.push({
       id: `${timeframe}-${sw.type}-${sw.time}`,
       layer: "liquidity",
@@ -1174,7 +1175,7 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
   }
 
   // 3. Liquidity Pools (BSL / SSL / EQH / EQL)
-  for (const pool of liquidityPools.slice(0, 4)) {
+  for (const pool of liquidityPools.slice(0, 2)) {
     drawings.push({
       id: `${timeframe}-liq-${pool.kind}-${pool.startTime}`,
       layer: "liquidity",
@@ -1218,7 +1219,7 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
   }
 
   // 5. FVGs & Order Blocks
-  for (const z of fvgs.active.slice(-3)) {
+  for (const z of fvgs.active.slice(-2)) {
     drawings.push({
       id: `${timeframe}-fvg-${z.startTime}`,
       layer: "fvg",
@@ -1235,7 +1236,7 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
       evidence: z.evidence,
     });
   }
-  for (const ob of orderBlocks.active.slice(0, 3)) {
+  for (const ob of orderBlocks.active.slice(0, 2)) {
     drawings.push({
       id: `${timeframe}-ob-${ob.startTime}`,
       layer: "order_block",
@@ -1253,7 +1254,7 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
   }
 
   // 6. S/R Zones & Auto Trendlines
-  for (const sr of srZones.slice(0, 3)) {
+  for (const sr of srZones.slice(0, 2)) {
     drawings.push({
       id: `${timeframe}-sr-${sr.startTime}-${sr.role}`,
       layer: "sr",
