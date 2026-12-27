@@ -2581,3 +2581,24 @@ $("cursor-ask-btn")?.addEventListener("click",()=>{
  $("chat-form").requestSubmit();
 });
 updateAIContextPill();
+
+ 
+// Universal glass reflection feedback for pointer and keyboard activation.
+// Delegated handling includes buttons created dynamically after initial render.
+function triggerGlassReflection(target){
+ const button=target?.closest?.("button:not(:disabled),input[type='button']:not(:disabled),input[type='submit']:not(:disabled),[role='button']:not([aria-disabled='true'])");
+ if(!button||button.closest("[data-no-glass-reflection]"))return;
+ button.classList.add("zt-glass-tap-target");
+ button.querySelector(":scope > .zt-tap-reflection")?.remove();
+ const sweep=document.createElement("span");
+ sweep.className="zt-tap-reflection";
+ sweep.setAttribute("aria-hidden","true");
+ sweep.addEventListener("animationend",()=>sweep.remove(),{once:true});
+ button.append(sweep);
+}
+document.addEventListener("pointerdown",event=>triggerGlassReflection(event.target),true);
+document.addEventListener("keydown",event=>{
+ if(event.key!=="Enter"&&event.key!==" ")return;
+ if(event.repeat)return;
+ triggerGlassReflection(event.target);
+},true);
