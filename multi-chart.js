@@ -607,14 +607,50 @@ export function createMultiChartManager({
         if (p.symbolSelect) p.symbolSelect.value = symbol;
       });
     }
+    // Initialize and paint all panels immediately; schedule database refreshes
+    // in staggered idle slices so chart opening never waits on four large queries.
     requestAnimationFrame(() => {
       panels.forEach((p) => {
         initPanelChart(p);
         if (p.chart && p.chartHost && p.chartHost.clientWidth > 10) {
           p.chart.applyOptions({ width: p.chartHost.clientWidth, height: p.chartHost.clientHeight });
         }
-        loadPanel(p);
+        const key = p.symbol + "|" + p.timeframe;
+        const cachedRows = panelDataCache.get(key);
+        if (cachedRows && !resolveProviderRoute(p.symbol)?.browserDirectRest) {
+          try {
+            const cachedValid = validateClosedCandles(cachedRows, p.timeframe);
+            const snap = buildMarketDataSnapshot({
+              symbol: p.symbol, timeframe: p.timeframe, provider: "SiftingIO",
+              providerSymbol: resolveProviderRoute(p.symbol)?.providerSymbols?.siftingio || p.symbol,
+              quoteBasis: resolveProviderRoute(p.symbol)?.quoteBasis || null,
+              closedCandles: cachedValid.bars, rejectedCount: cachedValid.rejected.length,
+              duplicatesRemoved: cachedValid.duplicatesRemoved,
+            });
+            if (snap.barCount) {
+              p.snapshot = snap; p.bars = snap.closedCandles; p.barTimes = snap.closedCandles.map(b => b.time);
+              p.series.setData(snap.closedCandles.map(({time,open,high,low,close}) => ({time,open,high,low,close})));
+              p.chart.timeScale().fitContent(); p.emptyEl.style.display = "none";
+              p.lastPrice = snap.latestPrice; p.lastTime = snap.latestCandleTime;
+              p.priceEl.textContent = formatPrice(snap.latestPrice);
+              p.provider = "SiftingIO"; p.freshness = "SIFTINGIO · CACHED";
+              p.statusEl.textContent = "SIFTINGIO · CACHED"; p.statusEl.className = "mc-badge warn";
+              p.analysis = analyzeTimeframe(snap.closedCandles, p.timeframe, {skipFreshness:false});
+              renderPanelOverlays(p);
+            }
+          } catch (_) {}
+        }
       });
+      const refresh = (index) => {
+        if (!active || destroyed || index >= panels.length) return;
+        loadPanel(panels[index]);
+        if (index + 1 < panels.length) {
+          if ("requestIdleCallback" in window) requestIdleCallback(() => refresh(index + 1), {timeout: 700});
+          else setTimeout(() => refresh(index + 1), 180);
+        }
+      };
+      if ("requestIdleCallback" in window) requestIdleCallback(() => refresh(0), {timeout: 500});
+      else setTimeout(() => refresh(0), 120);
     });
   }
 
