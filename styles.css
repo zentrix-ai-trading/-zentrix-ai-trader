@@ -982,8 +982,9 @@ body{--z-spot-x:50%;--z-spot-y:22%}body::before{will-change:transform,opacity;an
 .market-picker.open .market-picker-caret{transform:rotate(225deg) translate(-2px,-1px)}
 .market-picker-scrim{position:fixed;inset:0;background:var(--m3-scrim);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);opacity:0;visibility:hidden;transition:opacity .24s,visibility .24s;z-index:9998}
 .market-picker-modal{position:fixed;left:50%;top:50%;width:min(440px,calc(100vw - 32px));max-height:min(78vh,650px);display:flex;flex-direction:column;overflow:hidden;background:var(--m3-surface-modal);color:var(--m3-text-primary);border:1px solid #3a3b40;border-radius:var(--radius-modal);box-shadow:0 24px 80px #0009;opacity:0;visibility:hidden;transform:translate(-50%,-46%) scale(.96);transition:opacity .24s,transform .3s cubic-bezier(.2,.8,.2,1),visibility .24s;z-index:9999}
-.market-picker.open .market-picker-scrim{opacity:1;visibility:visible}
-.market-picker.open .market-picker-modal{opacity:1;visibility:visible;transform:translate(-50%,-50%) scale(1)}
+.market-picker-scrim.open{opacity:1;visibility:visible}
+.market-picker-modal.open{opacity:1;visibility:visible;transform:translate(-50%,-50%) scale(1)}
+.market-picker-modal.open .market-picker-option{animation:m3MarketRowIn .32s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--picker-index)*28ms)}
 .market-picker-head{display:flex;align-items:center;justify-content:space-between;padding:22px 24px 17px;border-bottom:1px solid var(--m3-divider);flex:0 0 auto}
 .market-picker-head h3{margin:6px 0 0;font:600 19px var(--font-main);letter-spacing:-.02em;color:var(--m3-text-primary)}
 .market-picker-close{width:34px;height:34px;border:0!important;border-radius:50%!important;background:#ffffff0a!important;color:#c6c7ca!important;font:300 24px var(--font-main);display:grid;place-items:center;cursor:pointer;transition:background .2s,transform .2s}
