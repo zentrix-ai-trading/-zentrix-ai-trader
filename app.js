@@ -44,6 +44,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
 let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m", currentSession=null, voiceReplyPending=false, activeRecognition=null;
+let drawingUndoStack=[],drawingRedoStack=[],drawingHistoryKey="",drawingHistoryLimit=100;
 let activeConversationId=null, chatConversations=[], chatSaveTimer=null, chatRestoreInProgress=false;
 let aiOverlaySelection=[],aiStructureDrawings=[],aiActionDrawings=[],userDrawings=[],activeDrawTool=null,drawingDraft=null,selectedUserDrawingId=null,dragState=null,drawIdCounter=0;
 let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null, activeChartProvider="SiftingIO";
@@ -781,8 +782,8 @@ function finishUserDrawing(){
  userDrawings.push(drawing);selectedUserDrawingId=drawing.id;drawingDraft=null;saveUserDrawings();drawChartOverlays();
 }
 function onDrawingPointerDown(e){if(!activeDrawTool||["pan","crosshair"].includes(activeDrawTool)||!chartHasData)return;const p=chartPointFromEvent(e);if(!p)return;e.preventDefault();overlayCanvas.setPointerCapture?.(e.pointerId);
- if(activeDrawTool==="cursor"){const hit=nearestDrawingAnchor(p);selectedUserDrawingId=hit?.id||null;dragState=hit?{id:hit.id,index:hit.index,lastPoint:p}:null;drawChartOverlays();return;}
- if(activeDrawTool==="eraser"){const hit=nearestDrawingAnchor(p);if(hit){userDrawings=userDrawings.filter(d=>d.id!==hit.id);saveUserDrawings();}drawChartOverlays();return;}
+ if(activeDrawTool==="cursor"){const hit=nearestDrawingAnchor(p);selectedUserDrawingId=hit?.id||null;dragState=hit?{id:hit.id,index:hit.index,lastPoint:p,before:drawingSnapshot()}:null;drawChartOverlays();return;}
+ if(activeDrawTool==="eraser"){const hit=nearestDrawingAnchor(p);if(hit){const before=drawingSnapshot();userDrawings=userDrawings.filter(d=>d.id!==hit.id);recordDrawingHistory(before);saveUserDrawings();}drawChartOverlays();return;}
  if(activeDrawTool==="text"){const text=window.prompt("Chart note:","Note");if(text?.trim()){drawingDraft={type:"text",points:[p],text:text.trim().slice(0,80)};finishUserDrawing();}return;}
  if(activeDrawTool==="horizontal"||activeDrawTool==="vertical"){drawingDraft={type:activeDrawTool,points:[p]};finishUserDrawing();return;}
  if(!drawingDraft){drawingDraft={type:activeDrawTool,points:[p]};drawChartOverlays();}else{drawingDraft.points.push(p);finishUserDrawing();}
@@ -806,9 +807,10 @@ function onDrawingPointerMove(e){
   drawChartOverlays();
  }else if(drawingDraft){drawingDraft.preview=p;drawChartOverlays();}
 }
-function onDrawingPointerUp(){if(dragState){dragState=null;saveUserDrawings();}}
-function undoUserDrawing(){userDrawings.pop();saveUserDrawings();drawChartOverlays();}
-function clearUserDrawings(){if(!userDrawings.length||!window.confirm("Delete all manual drawings for "+selectedSymbol()+" "+activeTf+"?"))return;userDrawings=[];selectedUserDrawingId=null;saveUserDrawings();drawChartOverlays();}
+function onDrawingPointerUp(){if(dragState){const before=dragState.before;dragState=null;recordDrawingHistory(before);saveUserDrawings();}}
+function undoUserDrawing(){if(!drawingUndoStack.length)return;const current=drawingSnapshot(),previous=drawingUndoStack.pop();drawingRedoStack.push(current);applyDrawingHistory(previous);}
+function redoUserDrawing(){if(!drawingRedoStack.length)return;const current=drawingSnapshot(),next=drawingRedoStack.pop();drawingUndoStack.push(current);applyDrawingHistory(next);}
+function clearUserDrawings(){if(!userDrawings.length||!window.confirm("Delete all manual drawings for "+selectedSymbol()+" "+activeTf+"?"))return;const before=drawingSnapshot();userDrawings=[];recordDrawingHistory(before);selectedUserDrawingId=null;saveUserDrawings();drawChartOverlays();}
 
 
 let aiCursorNode=null,aiCursorRun=0,aiCursorStartedAt=0,aiCursorTicker=null,aiCursorStatusLabel='AI is working',aiCursorAnchor=null,aiCursorMoving=false,aiDemoDrawings=[];
@@ -2134,7 +2136,7 @@ $("symbol").addEventListener("change",calculatePosition);
 calculatePosition();
 document.querySelectorAll("[data-draw-tool]").forEach(b=>b.addEventListener("click",()=>setDrawingTool(b.dataset.drawTool)));
 setDrawingTool("pan");
-$("drawing-undo")?.addEventListener("click",undoUserDrawing);$("drawing-clear")?.addEventListener("click",clearUserDrawings);loadUserDrawings();
+$("drawing-undo")?.addEventListener("click",undoUserDrawing);$("drawing-redo")?.addEventListener("click",redoUserDrawing);$("drawing-clear")?.addEventListener("click",clearUserDrawings);loadUserDrawings();
 
 supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!currentSession)showWorkspace(session);else if(!session&&currentSession){currentSession=null;activeConversationId=null;chatConversations=[];if(chatSaveTimer){clearTimeout(chatSaveTimer);chatSaveTimer=null;}showAuth();}});
 let savedRouterModel=null,modelPickerV3=false;try{savedRouterModel=localStorage.getItem("zentrix_openrouter_model");modelPickerV3=localStorage.getItem("zentrix_model_picker_v3")==="1";}catch(_){}
