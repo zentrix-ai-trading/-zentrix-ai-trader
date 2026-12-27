@@ -270,15 +270,16 @@ function buildLocalChartFallback(context,prompt=""){
  const candles=rows.filter(row=>Array.isArray(row)&&row.length>=5&&row.slice(1,5).every(value=>Number.isFinite(Number(value))));
  const last=candles.at(-1)||null,first=candles.at(-Math.min(10,candles.length))||null;
  const highs=candles.map(row=>Number(row[2])),lows=candles.map(row=>Number(row[3]));
- const current=Number.isFinite(Number(chart.last_displayed_price))?Number(chart.last_displayed_price):last?Number(last[4]):null;
+ const current=finite(chart.last_displayed_price)?Number(chart.last_displayed_price):last?Number(last[4]):null;
  const change=first&&last&&Number(first[4])!==0?((Number(last[4])-Number(first[4]))/Math.abs(Number(first[4])))*100:null;
  const high=highs.length?Math.max(...highs):null,low=lows.length?Math.min(...lows):null;
  const structure=context?.structure_summary||null;
- const age=Number(chart.candle_age_seconds);
+ const finite=value=>value!==null&&value!==undefined&&value!==""&&Number.isFinite(Number(value));
+ const age=finite(chart.candle_age_seconds)?Number(chart.candle_age_seconds):NaN;
  const maxAge=({"1m":180,"5m":420,"15m":1020,"30m":1920,"1h":3720,"4h":15000,"1d":259200})[tf]||null;
- const stale=chart.feed_status==="stale"||chart.feed_status==="invalid_future_timestamp"||
+ const stale=!candles.length||chart.feed_status==="stale"||chart.feed_status==="invalid_future_timestamp"||
   (Number.isFinite(age)&&maxAge!==null&&age>maxAge)||context?.consistency_check?.consistent===false;
- const fmt=value=>Number.isFinite(Number(value))?Number(value).toLocaleString("en-US",{maximumFractionDigits:5}):"unavailable";
+ const fmt=value=>finite(value)?Number(value).toLocaleString("en-US",{maximumFractionDigits:5}):"unavailable";
  const lines=[
   "**ZENTRIX chart analysis — local fallback**",
   "The AI provider has no available credits for this request. I used the chart snapshot and deterministic evidence available in the workspace instead; this is not an LLM-generated opinion.",
@@ -296,10 +297,10 @@ function buildLocalChartFallback(context,prompt=""){
    (structure.condition?"; condition "+structure.condition:"")+
    (structure.location?"; price location "+structure.location:"")+".");
   const bits=[];
-  if(Number.isFinite(Number(structure.atr14)))bits.push("ATR14 "+fmt(structure.atr14));
-  if(Number.isFinite(Number(structure.rsi14)))bits.push("RSI14 "+fmt(structure.rsi14));
-  if(Number.isFinite(Number(structure.ema20)))bits.push("EMA20 "+fmt(structure.ema20));
-  if(Number.isFinite(Number(structure.ema50)))bits.push("EMA50 "+fmt(structure.ema50));
+  if(finite(structure.atr14))bits.push("ATR14 "+fmt(structure.atr14));
+  if(finite(structure.rsi14))bits.push("RSI14 "+fmt(structure.rsi14));
+  if(finite(structure.ema20))bits.push("EMA20 "+fmt(structure.ema20));
+  if(finite(structure.ema50))bits.push("EMA50 "+fmt(structure.ema50));
   if(bits.length)lines.push("**Available indicators:** "+bits.join(" · ")+".");
  }
  const drawings=context?.existing_drawings?.ai_action_items;
