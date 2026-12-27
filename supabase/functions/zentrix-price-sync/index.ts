@@ -102,8 +102,17 @@ async function fetchBars(key: string, symbol: string, spec: {path:string;provide
   baseUrl.searchParams.set("interval", frame.interval);
   // Bound the requested window to recent chart history, then follow SiftingIO's
   // opaque cursor so a capped page can never masquerade as a complete response.
-  const minimumLookbackMs = spec.path === "stocks" ? 5 * 86_400_000 : 14 * 86_400_000;
-  const lookbackMs = Math.max(frame.ms * frame.size * 2, minimumLookbackMs);
+  // Pull enough context to repair multi-month chart gaps, not just a tiny recent page.
+  // The page cursor handles intervals whose requested range exceeds one provider page.
+  const lookbackByTimeframe: Record<string, number> = {
+    "1m": 2 * 86_400_000,
+    "5m": 7 * 86_400_000,
+    "15m": 30 * 86_400_000,
+    "30m": 60 * 86_400_000,
+    "1h": 180 * 86_400_000,
+    "1d": 730 * 86_400_000,
+  };
+  const lookbackMs = lookbackByTimeframe[frame.timeframe] ?? 14 * 86_400_000;
   baseUrl.searchParams.set("start", new Date(Date.now() - lookbackMs).toISOString());
   baseUrl.searchParams.set("limit", String(spec.path === "stocks" ? 1000 : 2000));
   const collected: any[] = [];
