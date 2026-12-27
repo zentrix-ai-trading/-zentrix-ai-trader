@@ -21,6 +21,7 @@ import {
 import {
   snapTimestampToBar,
   inferDrawingLayer,
+  shouldSuppressLegacyTrendline,
 } from "../drawing-engine.js";
 
 import {
@@ -296,4 +297,12 @@ test("liquidity output is limited to one clean, untouched zone per side", () => 
   assert.ok(pools.length <= 2);
   assert.ok(pools.every((pool) => pool.status === "active" && pool.zoneHigh > pool.zoneLow));
   assert.ok(pools.every((pool) => pool.side === "BSL" ? pool.price > 100 : pool.price < 100));
+});
+
+
+test("legacy falling-low trendline labels are suppressed from AI chart overlays", () => {
+  assert.equal(shouldSuppressLegacyTrendline({ label: "Falling Low TL" }), true);
+  assert.equal(shouldSuppressLegacyTrendline({ label: "Falling Lows TL" }), true);
+  assert.equal(shouldSuppressLegacyTrendline({ kind: "falling_lows_line" }), true);
+  assert.equal(shouldSuppressLegacyTrendline({ label: "Buy-side Liquidity" }), false);
 });
