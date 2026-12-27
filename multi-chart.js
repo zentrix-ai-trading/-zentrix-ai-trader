@@ -438,7 +438,7 @@ export function createMultiChartManager({
         .eq("timeframe", reqTf)
         .filter("raw_metadata->>provider_name", "eq", "SiftingIO")
         .order("observed_at", { ascending: false })
-        .limit(350);
+        .limit(1200);
 
       // Ignore stale response if panel changed symbol/timeframe mid-flight
       if (reqGen !== panel.loadGeneration || panel.symbol !== reqSymbol || panel.timeframe !== reqTf || destroyed) return;
