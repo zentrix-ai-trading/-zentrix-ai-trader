@@ -21,10 +21,15 @@ test("SiftingIO timeframe refresh is isolated and partial failures stay degraded
 
 test("stale historical OHLC can be analyzed but cannot qualify a trade", () => {
   assert.ok(analyzeSource.includes("if (enough && validQuality && sourceRecord) {"));
-  assert.ok(analyzeSource.includes('dataQuality = sourceTrusted ? "verified" : Object.values(freshness).every(Boolean) ? "unapproved" : "stale";'));
+  assert.ok(analyzeSource.includes("const allTimeframesFresh = Object.values(freshness).every(Boolean);"));
+  assert.ok(analyzeSource.includes("mandatory = aligned && setupAligned && entryAligned && ltf && directionalTrigger && contextualSupport && noNews && sourceTrusted && allTimeframesFresh;"));
+  assert.ok(analyzeSource.includes('grade = sourceTrusted && allTimeframesFresh ? structureGrade : "INVALID";'));
+  assert.ok(analyzeSource.includes('decision = sourceTrusted && allTimeframesFresh && mandatory && (structureGrade === "A" || structureGrade === "B") ? "WATCH" : "NO_TRADE";'));
+  assert.ok(analyzeSource.includes('dataQuality = sourceTrusted && allTimeframesFresh ? "verified" : sourceTrusted ? "stale" : "unapproved";'));
+  assert.ok(analyzeSource.includes("timeframe_freshness: freshness"));
+  assert.ok(analyzeSource.includes("trade_qualification_blocked: !sourceTrusted || !allTimeframesFresh"));
   assert.ok(analyzeSource.includes("Per-timeframe freshness:"));
   assert.ok(analyzeSource.includes("historical/reference context only"));
-  assert.ok(analyzeSource.includes("sourceTrusted && mandatory"));
 });
 
 test("provider routing keeps Binance primary for BTC and ETH and SiftingIO as explicit fallback", () => {
