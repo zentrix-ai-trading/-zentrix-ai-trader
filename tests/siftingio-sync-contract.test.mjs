@@ -28,6 +28,8 @@ test("stale historical OHLC can be analyzed but cannot qualify a trade", () => {
   assert.ok(analyzeSource.includes('dataQuality = sourceTrusted && allTimeframesFresh ? "verified" : sourceTrusted ? "stale" : "unapproved";'));
   assert.ok(analyzeSource.includes("timeframe_freshness: freshness"));
   assert.ok(analyzeSource.includes("trade_qualification_blocked: !sourceTrusted || !allTimeframesFresh"));
+  assert.ok(!analyzeSource.includes('grade = sourceTrusted ? structureGrade : "INVALID";'));
+  assert.ok(!analyzeSource.includes('decision = sourceTrusted && mandatory && (structureGrade === "A" || structureGrade === "B") ? "WATCH" : "NO_TRADE";'));
   assert.ok(analyzeSource.includes("Per-timeframe freshness:"));
   assert.ok(analyzeSource.includes("historical/reference context only"));
 });
