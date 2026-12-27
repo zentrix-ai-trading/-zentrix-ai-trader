@@ -1406,6 +1406,25 @@ async function loadFundamentals(symbol=selectedSymbol(),force=false){
  native.addEventListener("change",sync);
  native.classList.add("market-picker-native");native.insertAdjacentElement("afterend",wrap);wrap.append(trigger);document.body.append(modal);modal.append(head,menu);sync();
 })();
+/* Native top-layer archive chooser; hidden select remains source of truth for existing history logic. */
+(function initChatArchivePicker(){
+ const native=$("conversation-select");if(!native||native.dataset.archivePicker==="1")return;
+ native.dataset.archivePicker="1";
+ const trigger=document.createElement("button");trigger.type="button";trigger.className="archive-trigger";trigger.setAttribute("aria-haspopup","dialog");trigger.setAttribute("aria-expanded","false");
+ const dialog=document.createElement("dialog");dialog.className="chat-archive-dialog";dialog.setAttribute("aria-label","Select saved conversation");
+ const head=document.createElement("header");head.className="archive-head";head.innerHTML='<div><small>CHAT ARCHIVE</small><h3>Choose conversation</h3></div><button type="button" class="archive-close" aria-label="Close archive">×</button>';
+ const list=document.createElement("div");list.className="archive-list";list.setAttribute("role","listbox");list.setAttribute("aria-label","Saved conversations");
+ const close=()=>{dialog.classList.remove("open");if(dialog.open)dialog.close();trigger.setAttribute("aria-expanded","false");};
+ const sync=()=>{const opt=native.selectedOptions[0];trigger.innerHTML='<small>CHAT ARCHIVE</small><strong>'+esc(opt?.textContent||"Select saved chat")+'</strong>';list.querySelectorAll("button").forEach(b=>{const active=b.dataset.value===native.value;b.classList.toggle("selected",active);b.setAttribute("aria-selected",String(active));});trigger.disabled=native.disabled;};
+ const rebuild=()=>{list.replaceChildren();[...native.options].forEach(opt=>{const row=document.createElement("button");row.type="button";row.setAttribute("role","option");row.dataset.value=opt.value;row.textContent=opt.textContent||"Saved conversation";row.addEventListener("click",()=>{native.value=opt.value;native.dispatchEvent(new Event("change",{bubbles:true}));sync();close();});list.append(row);});sync();};
+ trigger.addEventListener("click",()=>{if(native.disabled)return;rebuild();dialog.showModal();dialog.classList.add("open");trigger.setAttribute("aria-expanded","true");});
+ dialog.addEventListener("click",e=>{if(e.target===dialog)close();});
+ head.querySelector(".archive-close").addEventListener("click",close);
+ native.addEventListener("change",sync);
+ native.classList.add("archive-native");native.insertAdjacentElement("beforebegin",trigger);document.body.append(dialog);dialog.append(head,list);sync();
+ const observer=new MutationObserver(rebuild);observer.observe(native,{childList:true,subtree:true,attributes:true});
+})();
+
 $("symbol").addEventListener("change",()=>{closeLiveMarketStream(true);chartHasData=false;latestAnalysis=null;localMtfAnalysis=null;activeSnapshot=null;pinnedCursor=null;$("cursor-hud")?.classList.remove("is-pinned");$("cursor-ask-btn")?.classList.add("hidden");if($("cursor-pin-btn"))$("cursor-pin-btn").textContent="Pin cursor";loadUserDrawings();calculatePosition();subscribeMarketData();const symbol=selectedSymbol(),route=resolveProviderRoute(symbol);const initialLoad=loadChart();if(multiChart?.isActive())multiChart.setAllSymbols(symbol);connectLiveMarketStream();if(!(route?.browserDirectRest&&route.primaryProvider==="Binance"))void syncMarket(symbol,"symbol-change",activeTf);loadFundamentals(symbol);updateAIContextPill();scheduleChatSave();return initialLoad;});
 $("chart-refresh").addEventListener("click",()=>{liveStreamBlocked=false;connectLiveMarketStream();if(multiChart?.isActive())multiChart.refreshAll();syncMarket(selectedSymbol(),"manual",activeTf);});
 $("fundamentals-refresh")?.addEventListener("click",()=>loadFundamentals(selectedSymbol(),true));
