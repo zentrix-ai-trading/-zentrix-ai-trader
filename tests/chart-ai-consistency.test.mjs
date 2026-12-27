@@ -193,5 +193,6 @@ test("PROVIDER_ADAPTER_STATUS truthfully reports Binance and SiftingIO; FX/gold 
   assert.equal(resolveProviderRoute("EURUSD").providerSymbols.binance, undefined);
   assert.equal(resolveProviderRoute("XAUUSD").primaryProvider, "SiftingIO");
   assert.equal(resolveProviderRoute("EURUSD").primaryProvider, "SiftingIO");
-  assert.equal(resolveProviderRoute("AAPL").primaryProvider, "SiftingIO");
+  assert.equal(resolveProviderRoute("NVDA").primaryProvider, "SiftingIO");
+  assert.equal(resolveProviderRoute("AAPL"), null);
 });
