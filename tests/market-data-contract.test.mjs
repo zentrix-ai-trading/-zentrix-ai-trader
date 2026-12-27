@@ -61,3 +61,19 @@ test("snapshot rejects a forming candle whose open time is in the future", () =>
   assert.equal(snapshot.formingCandle, null);
   assert.equal(snapshot.latestPriceKind, "closed_candle_close");
 });
+
+
+test("snapshot excludes stale forming candles and explicitly unclosed history rows", () => {
+  const nowMs = 1_000_000;
+  const snapshot = buildMarketDataSnapshot({
+    symbol: "XAUUSD", timeframe: "1m", nowMs,
+    closedCandles: [
+      { time: 800, open: 100, high: 103, low: 99, close: 102 },
+      { time: 900, open: 102, high: 104, low: 101, close: 103, closed: false },
+    ],
+    formingCandle: { time: 900, open: 103, high: 104, low: 102, close: 103 },
+  });
+  assert.equal(snapshot.closedCandles.length, 1);
+  assert.equal(snapshot.formingCandle, null, "a forming candle from a completed prior bucket is stale");
+  assert.equal(snapshot.validation.rejected, 1);
+});
