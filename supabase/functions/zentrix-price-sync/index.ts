@@ -105,7 +105,7 @@ async function fetchBars(key: string, symbol: string, spec: {path:string;provide
   // Pull enough context to repair multi-month chart gaps, not just a tiny recent page.
   // The page cursor handles intervals whose requested range exceeds one provider page.
   const lookbackByTimeframe: Record<string, number> = {
-    "1m": 2 * 86_400_000,
+    "1m": 5 * 86_400_000,
     "5m": 7 * 86_400_000,
     "15m": 30 * 86_400_000,
     "30m": 60 * 86_400_000,
