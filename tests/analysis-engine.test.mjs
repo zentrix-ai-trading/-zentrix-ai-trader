@@ -230,3 +230,13 @@ test("drawing helpers snap timestamps and classify layers cleanly", () => {
   assert.equal(inferDrawingLayer({ type: "rr_box" }), "setup");
   assert.equal(inferDrawingLayer({ type: "scenario_arrow" }), "scenarios");
 });
+
+
+test("future-dated candles remain quarantined even when test freshness bypass is enabled", () => {
+  const nowSec = 1_700_000_000;
+  const futureBars = makeTrendBars(40, 2000, 5, 900, nowSec + 100_000);
+  const result = analyzeTimeframe(futureBars, "15m", { nowSec, skipFreshness: true });
+  assert.equal(result.status, "ok");
+  assert.equal(result.isStale, true);
+  assert.ok(result.warnings.some((warning) => /future/i.test(warning)));
+});
