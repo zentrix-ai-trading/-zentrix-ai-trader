@@ -316,31 +316,45 @@ export function renderOverlays({
         const hh = Math.max(3, Math.abs(y2 - y1));
         const ww = Math.max(4, (right - left) * prog);
         const isZone = t === "premium_zone" || t === "discount_zone";
-        const alphaHex = isZone ? "0d" : d.status === "mitigated" ? "10" : isHovered ? "2e" : "1c";
-        ctx.fillStyle = (dir === "buy" ? "#7be098" : "#ef8787") + alphaHex;
+        const isFvgOrOb = t === "fvg" || t === "order_block";
+        const baseColor = dir === "buy" ? "#7be098" : "#ef8787";
+        const fillAlpha = isZone ? 0.055 : d.status === "mitigated" ? 0.045 : isHovered ? 0.13 : 0.085;
+
+        // Clean chart treatment: translucent filled areas only. No rectangle
+        // borders, dotted outlines or dashed CE guides that compete with candles.
+        ctx.globalAlpha = fillAlpha;
+        ctx.fillStyle = baseColor;
         ctx.fillRect(left, top, ww, hh);
-        ctx.strokeStyle = cl;
-        ctx.globalAlpha = isZone ? 0.32 : d.status === "mitigated" ? 0.55 : 0.85;
-        ctx.setLineDash(t === "fvg" ? [4, 3] : t === "sr_zone" ? [2, 3] : []);
-        ctx.strokeRect(left, top, ww, hh);
-        ctx.setLineDash([]);
-        // Draw CE 50% line for FVGs
-        if (t === "fvg" && Number.isFinite(Number(d.ce))) {
-          const ceY = series.priceToCoordinate(Number(d.ce));
-          if (ceY !== null) {
-            ctx.setLineDash([2, 3]);
-            ctx.beginPath();
-            ctx.moveTo(left, ceY);
-            ctx.lineTo(left + ww, ceY);
-            ctx.stroke();
-            ctx.setLineDash([]);
-          }
-        }
         ctx.globalAlpha = 1;
-        if (prog >= 0.5 && !isZone) {
-          const txt = `${d.label || t}${d.status === "partially_mitigated" ? " · ½" : d.status === "mitigated" ? " · mit" : ""}`;
-          const box = drawTag(ctx, txt, left + 4, top + 13, cl, pw, height);
-          hitBoxes.push({ id: d.id, drawing: d, ...box });
+
+        // Compact text sits in the visual centre of an OB/FVG, not in a pill.
+        // Hide it when the zone is too small to label without obscuring candles.
+        if (prog >= 0.5 && !isZone && isFvgOrOb && ww >= 42 && hh >= 13) {
+          const label = d.label || (t === "fvg" ? "FVG" : "OB");
+          const status = d.status === "partially_mitigated" ? " ½" : d.status === "mitigated" ? " MIT" : "";
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(left, top, ww, hh);
+          ctx.clip();
+          ctx.font = "500 8px 'DM Mono', monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = dir === "buy" ? "#b9f2c8" : "#ffd0d0";
+          ctx.globalAlpha = 0.82;
+          const labelText = label + status;
+          if (ctx.measureText(labelText).width <= ww - 8) {
+            ctx.fillText(labelText, left + ww / 2, top + hh / 2);
+          }
+          ctx.restore();
+        } else if (prog >= 0.5 && t === "sr_zone" && ww >= 48 && hh >= 14) {
+          ctx.save();
+          ctx.beginPath(); ctx.rect(left, top, ww, hh); ctx.clip();
+          ctx.font = "500 8px 'DM Mono', monospace";
+          ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillStyle = cl; ctx.globalAlpha = 0.78;
+          const label = d.label || "S/R";
+          if (ctx.measureText(label).width <= ww - 8) ctx.fillText(label, left + ww / 2, top + hh / 2);
+          ctx.restore();
         }
         if (d.id) renderedIds.add(d.id);
         drawn++;
@@ -541,12 +555,15 @@ export function renderOverlays({
       const top = Math.min(y1, y2);
       const ww = Math.max(2, Math.abs(x2 - x1));
       const hh = Math.max(2, Math.abs(y2 - y1));
-      ctx.globalAlpha = 0.14;
+      ctx.globalAlpha = 0.085;
       ctx.fillRect(l, top, ww, hh);
       ctx.globalAlpha = 1;
-      ctx.strokeRect(l, top, ww, hh);
-      ctx.fillRect(x1 - 3, y1 - 3, 6, 6);
-      ctx.fillRect(x2 - 3, y2 - 3, 6, 6);
+      // Keep manual rectangles as clean filled regions; expose handles only
+      // while selected so normal chart reading stays uncluttered.
+      if (d.id === selectedUserDrawingId) {
+        ctx.fillRect(x1 - 3, y1 - 3, 6, 6);
+        ctx.fillRect(x2 - 3, y2 - 3, 6, 6);
+      }
     } else if (d.type === "fib" && x2 != null && y2 != null) {
       for (const { level: lv, price } of calculateFibonacciRetracementLevels(p1.price, p2.price)) {
         const y = series.priceToCoordinate(price);
