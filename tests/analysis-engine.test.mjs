@@ -134,7 +134,8 @@ test("detectFVGs detects bullish imbalance and tracks partial mitigation & inval
 
   const partialBars = [...activeBars, { time: activeBars.at(-1).time + 900, open: 115, high: 115, low: 106, close: 112 }];
   const f2 = detectFVGs(partialBars, 2);
-  assert.equal(f2.active[0].status, "partially_mitigated");
+  assert.equal(f2.active.length, 0, "partially mitigated gaps must not remain active");
+  assert.equal(f2.all[0].status, "partially_mitigated", "partial mitigation remains available in diagnostics/history");
 
   const invalidBars = [...activeBars, { time: activeBars.at(-1).time + 900, open: 115, high: 115, low: 100, close: 101 }];
   const f3 = detectFVGs(invalidBars, 2);
