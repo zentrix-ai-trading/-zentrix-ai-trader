@@ -832,7 +832,7 @@ function clearUserDrawings(){if(!userDrawings.length||!window.confirm("Delete al
 
 
 let aiCursorNode=null,aiCursorRun=0,aiCursorStartedAt=0,aiCursorTicker=null,aiCursorStatusLabel='AI is working',aiCursorAnchor=null,aiCursorMoving=false,aiDemoDrawings=[];
-let aiRevealProgress=null,lastOverlayStats={drawn:0,skipped:0,total:0},barTimes=[],canvasBackingKey="";
+let aiRevealProgress=null,lastOverlayStats={drawn:0,skipped:0,total:0},barTimes=[],canvasBackingKey="",overlayRenderFrame=0;
 function ensureAICursor(){
  const host=$("chart");if(!host)return null;
  if(!aiCursorNode){aiCursorNode=document.createElement("div");aiCursorNode.className="zentrix-ai-cursor";aiCursorNode.innerHTML='<span class="ai-cursor-arrow">➤</span><span class="ai-cursor-label">AI</span><span class="ai-cursor-handle"></span>';aiCursorNode.setAttribute("aria-hidden","true");host.appendChild(aiCursorNode);}
@@ -1012,6 +1012,13 @@ async function runAICursorTest(){
  await animateCursorTo(p5,"Marking BOS",500);await new Promise(resolve=>setTimeout(resolve,200));
  aiDemoDrawings=[];drawChartOverlays();hideAICursor();setAnalysisStage("Cursor test complete",false);
 }
+function scheduleChartOverlayRender(){
+ if(overlayRenderFrame)return;
+ overlayRenderFrame=requestAnimationFrame(()=>{
+  overlayRenderFrame=0;
+  drawChartOverlays();
+ });
+}
 function initChart(){
   if(chart)return;
   if(!window.LightweightCharts){setChartMessage("Chart engine did not load.<br><small>Check your connection and reload Zentrix.</small>");return;}
@@ -1020,7 +1027,13 @@ function initChart(){
   candleSeries=chart.addCandlestickSeries({upColor:"#22c55e",downColor:"#ef4444",borderUpColor:"#22c55e",borderDownColor:"#ef4444",wickUpColor:"#22c55e",wickDownColor:"#ef4444",lastValueVisible:false,priceLineVisible:false});
   overlayCanvas=document.createElement("canvas");overlayCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:20";host.appendChild(overlayCanvas);overlayCtx=overlayCanvas.getContext("2d");overlayCanvas.style.pointerEvents="none";overlayCanvas.style.touchAction="none";
   ["pointerdown","pointermove","pointerup","pointercancel"].forEach(type=>overlayCanvas.addEventListener(type,({pointerdown:onDrawingPointerDown,pointermove:onDrawingPointerMove,pointerup:onDrawingPointerUp,pointercancel:onDrawingPointerUp})[type]));
-  chart.timeScale().subscribeVisibleLogicalRangeChange(()=>drawChartOverlays());
+  chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleChartOverlayRender);
+  // Lightweight Charts exposes horizontal visible-range notifications. Redraw
+  // on the same animation frame as pointer/wheel gestures too, so the canvas
+  // follows vertical price-scale zoom/drag and touch pinch without lagging.
+  ["pointermove","pointerup","pointercancel","wheel","touchmove","touchend"].forEach(type=>{
+   host.addEventListener(type,scheduleChartOverlayRender,{passive:true});
+  });
   chart.subscribeCrosshairMove(param=>{
     const hud=$("cursor-readout"),tip=$("drawing-tooltip");
     if(!param||!param.point||param.point.x<0||param.point.y<0){
