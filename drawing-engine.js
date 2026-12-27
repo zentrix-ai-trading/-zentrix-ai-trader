@@ -18,14 +18,13 @@ export const AI_LAYERS = [
   { key: "setup", label: "Setup", desc: "Entry / SL / TP R:R Box" },
 ];
 
+// Keep the initial chart readable. Secondary context (liquidity, premium/discount
+// and projected scenarios) remains available from the AI Layers controls on demand.
 export const DEFAULT_ENABLED_LAYERS = new Set([
   "structure",
-  "liquidity",
   "order_block",
   "fvg",
   "sr",
-  "zones",
-  "scenarios",
   "setup",
 ]);
 
@@ -114,18 +113,35 @@ function drawTag(ctx, text, x, y, color, plotWidth, h, bg = "#070c09ee") {
   ctx.font = "600 9.5px 'DM Mono', monospace";
   const tw = ctx.measureText(text).width + 10;
   const xx = Math.max(3, Math.min(Math.max(3, plotWidth - tw - 2), x));
-  const yy = Math.max(13, Math.min(h - 5, y));
+  const tagHeight = 15;
+  const occupied = ctx.__ztTagRects || (ctx.__ztTagRects = []);
+  // Labels are deliberately moved away from one another instead of being
+  // painted in a stack over the same candles/price level.
+  const offsets = [0, -16, 16, -32, 32, -48, 48, -64, 64, -80, 80];
+  let top = null;
+  for (const offset of offsets) {
+    const candidate = Math.max(2, Math.min(h - tagHeight - 2, y - 12 + offset));
+    const overlaps = occupied.some((r) =>
+      xx < r.x + r.w + 4 && xx + tw + 4 > r.x &&
+      candidate < r.y + r.h + 3 && candidate + tagHeight + 3 > r.y
+    );
+    if (!overlaps) { top = candidate; break; }
+  }
+  // On a dense chart, suppress a label rather than obscure price action.
+  if (top === null) return { x: 0, y: 0, w: 0, h: 0, hidden: true };
+  const rect = { x: xx, y: top, w: tw, h: tagHeight };
+  occupied.push(rect);
   ctx.fillStyle = bg;
   ctx.strokeStyle = color + "55";
   ctx.lineWidth = 0.8;
   ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(xx, yy - 12, tw, 15, 3);
-  else ctx.rect(xx, yy - 12, tw, 15);
+  if (ctx.roundRect) ctx.roundRect(xx, top, tw, tagHeight, 3);
+  else ctx.rect(xx, top, tw, tagHeight);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = color;
-  ctx.fillText(text, xx + 5, yy - 1.5);
-  return { x: xx, y: yy - 12, w: tw, h: 15 };
+  ctx.fillText(text, xx + 5, top + 10.5);
+  return rect;
 }
 
 function drawArrowHead(ctx, x1, y1, x2, y2, size = 8) {
@@ -182,6 +198,9 @@ export function renderOverlays({
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
+  // Reset label collision map for this frame; coordinates are recalculated
+  // on every render as the chart pans, zooms, resizes or receives new candles.
+  ctx.__ztTagRects = [];
 
   const ts = chart.timeScale();
   const pw = typeof ts.width === "function" ? ts.width() : Math.max(10, width - 65);
@@ -242,7 +261,7 @@ export function renderOverlays({
         const y = series.priceToCoordinate(price);
         if (y === null || !Number.isFinite(price)) { skipped++; ctx.restore(); continue; }
         const dedupKey = `${t}:${price.toFixed(5)}`;
-        if (seenKeys.has(dedupKey)) { drawn++; ctx.restore(); continue; }
+        if (seenKeys.has(dedupKey)) { skipped++; ctx.restore(); continue; }
         seenKeys.add(dedupKey);
         const x1 = resolveTimeX(d.startTime, ts, barTimes, pw, stepSeconds) ?? 0;
         const xs = Math.max(0, Math.min(pw - 12, x1));
