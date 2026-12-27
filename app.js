@@ -835,7 +835,7 @@ let aiCursorNode=null,aiCursorRun=0,aiCursorStartedAt=0,aiCursorTicker=null,aiCu
 let aiRevealProgress=null,lastOverlayStats={drawn:0,skipped:0,total:0},barTimes=[],canvasBackingKey="";
 function ensureAICursor(){
  const host=$("chart");if(!host)return null;
- if(!aiCursorNode){aiCursorNode=document.createElement("div");aiCursorNode.className="zentrix-ai-cursor";aiCursorNode.innerHTML='<span class="ai-cursor-arrow">➤</span><span class="ai-cursor-label">AI</span><span class="ai-cursor-handle"></span>';aiCursorNode.setAttribute("aria-hidden","true");host.appendChild(aiCursorNode);}
+ if(!aiCursorNode){aiCursorNode=document.createElement("div");aiCursorNode.className="zentrix-ai-cursor";aiCursorNode.innerHTML='<span class="ai-cursor-arrow"><svg viewBox="0 0 28 34" aria-hidden="true"><path d="M2 1 25 20 15 21 20 32 15 34 10 23 4 30Z" fill="#f7fff9" stroke="#07130f" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span class="ai-cursor-label">AI</span><span class="ai-cursor-handle"></span>';aiCursorNode.setAttribute("aria-hidden","true");host.appendChild(aiCursorNode);}
  return aiCursorNode;
 }
 // Lightweight Charts 4.2.2 timeToCoordinate() only matches a time that is exactly a bar's
