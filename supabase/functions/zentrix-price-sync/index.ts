@@ -28,7 +28,7 @@ for (const s of ["XAUUSD","XAGUSD"]) symbols[s] = { path: "commodities", provide
 for (const s of ["NVDA"]) symbols[s] = { path: "stocks", providerSymbol: s, assetClass: "stocks" };
 // Index symbols remain intentionally disabled until SiftingIO symbol mapping and entitlement are verified.
 
-function normalizeRows(raw: any[], frame: Frame, now: number) {
+function normalizeRows(raw: any[], frame: Frame, now: number, assetClass = "") {
   const byOpen = new Map<number, any>();
   let rejected = 0;
   for (const bar of raw) {
@@ -117,7 +117,7 @@ async function fetchBars(key: string, symbol: string, spec: {path:string;provide
     const detail = String(payload?.message ?? payload?.error ?? "No OHLCV data array returned").slice(0,180);
     throw new Error("SiftingIO " + spec.providerSymbol + " " + frame.interval + " failed (HTTP " + response.status + "): " + detail);
   }
-  return normalizeRows(payload.data, frame, Date.now());
+  return normalizeRows(payload.data, frame, Date.now(), spec.assetClass);
 }
 
 Deno.serve(async (req: Request) => {
