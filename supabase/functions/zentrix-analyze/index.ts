@@ -105,7 +105,7 @@ async function callOpenRouter(system: string, user: string, temperature: number,
 async function streamOpenRouterResponse(system: string, user: string, temperature: number, maxTokens: number, model = DEFAULT_AI_MODEL): Promise<Response> {
   const apiKey = (Deno.env.get("OPENROUTER_API_KEY") || "").trim();
   if (!apiKey) return reply({ error: "OpenRouter is not configured", code: "AI_NOT_CONFIGURED" }, 503);
-  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+  const requestStream = (tokenBudget: number) => fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: {
       "Authorization": "Bearer " + apiKey,
@@ -117,17 +117,30 @@ async function streamOpenRouterResponse(system: string, user: string, temperatur
       model,
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
       temperature,
-      max_tokens: maxTokens,
+      max_tokens: tokenBudget,
       top_p: 0.9,
       stream: true,
     }),
   });
+  // Keep streaming requests within a modest token budget. If account balance
+  // is still too low, retry once with a compact answer budget before failing.
+  let response = await requestStream(Math.min(Math.max(256, maxTokens), 700));
+  if (response.status === 402) {
+    await response.text();
+    console.warn("ZENTRIX OpenRouter credit limit reached; retrying with compact response budget");
+    response = await requestStream(384);
+  }
   if (!response.ok) {
     const body = await response.text();
     let detail = body;
     try { detail = JSON.parse(body)?.error?.message ?? body; } catch (_) {}
+    const insufficientCredits = response.status === 402;
     console.error("ZENTRIX OpenRouter streaming request failed", { status: response.status, detail: String(detail).slice(0, 300) });
-    return reply({ error: "OpenRouter request failed", detail: String(detail).slice(0, 300), code: "AI_PROVIDER_REQUEST_FAILED" }, 502);
+    return reply({
+      error: insufficientCredits ? "AI provider credits are insufficient for this request" : "OpenRouter request failed",
+      detail: String(detail).slice(0, 300),
+      code: insufficientCredits ? "AI_CREDITS_INSUFFICIENT" : "AI_PROVIDER_REQUEST_FAILED"
+    }, insufficientCredits ? 402 : 502);
   }
   if (!response.body) return reply({ error: "OpenRouter returned no response stream" }, 502);
   return new Response(response.body, {
