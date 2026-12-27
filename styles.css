@@ -1008,3 +1008,8 @@ body{--z-spot-x:50%;--z-spot-y:22%}body::before{will-change:transform,opacity;an
 /* Market pair chooser must render above every chart, terminal and app stacking layer. */
 .market-picker-scrim.open{position:fixed!important;inset:0!important;z-index:2147483646!important;display:block!important;pointer-events:auto!important}
 .market-picker-modal.open{position:fixed!important;z-index:2147483647!important;pointer-events:auto!important}
+
+/* Use the browser top layer for the pair dialog: never trapped under chart/terminal stacking contexts. */
+.market-picker-modal{margin:0!important;z-index:2147483647!important}
+.market-picker-modal::backdrop{background:var(--m3-scrim);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
+.market-picker-modal.open{pointer-events:auto!important}
