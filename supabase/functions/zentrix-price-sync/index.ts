@@ -124,18 +124,19 @@ async function fetchBars(key: string, symbol: string, spec: {path:string;provide
   const seenCursors = new Set<string>();
   let cursor: string | null = null;
   for (let page = 0; page < 10; page++) {
-    const url = new URL(url);
-    if (cursor) url.searchParams.set("cursor", cursor);
-    let response: Response;
+    const pageUrl = new URL(url);
+    if (cursor) pageUrl.searchParams.set("cursor", cursor);
+    let response: Response | undefined;
     for (let attempt = 0; attempt < 3; attempt++) {
       await throttleSiftingRequests();
-      response = await fetch(url, {
+      response = await fetch(pageUrl, {
         headers: { "X-API-Key": key, "Accept": "application/json", "Accept-Encoding": "gzip" },
         signal: AbortSignal.timeout(15_000),
       });
       if (response.status !== 429 || attempt === 2) break;
       await new Promise(resolve => setTimeout(resolve, 2_500 * (attempt + 1)));
     }
+    if (!response) throw new Error("SiftingIO request did not produce a response.");
     const text = await response.text();
     let payload: any;
     try { payload = JSON.parse(text); } catch { throw new Error("SiftingIO returned a non-JSON response (HTTP " + response.status + ")."); }
