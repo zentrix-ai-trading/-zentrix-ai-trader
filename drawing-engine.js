@@ -9,7 +9,7 @@
 
 export const AI_LAYERS = [
   { key: "structure", label: "Structure", desc: "HH/HL/LH/LL, BOS, CHoCH" },
-  { key: "liquidity", label: "Liquidity", desc: "BSL, SSL, EQH, EQL, Sweeps, IDM" },
+  { key: "liquidity", label: "Liquidity", desc: "Buy-side and sell-side liquidity zones; confirmed sweeps" },
   { key: "order_block", label: "OB", desc: "Order Blocks" },
   { key: "fvg", label: "FVG", desc: "Fair Value Gaps & CE" },
   { key: "sr", label: "S/R & TL", desc: "Support/Resistance & Trendlines" },
