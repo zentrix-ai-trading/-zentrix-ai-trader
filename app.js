@@ -350,7 +350,7 @@ async function loadConversation(conversationId){
  else $("chat-log").innerHTML="<div class='welcome-state'><div class='welcome-icon'>✦</div><h3>What should we analyse?</h3><p>Ask about a market, a setup, or the price structure.</p></div>";
  try{localStorage.setItem(drawingStorageKey(),JSON.stringify(userDrawings));}catch(_){}
  chartHasData=false;calculatePosition();drawChartOverlays();
- await loadChart();await loadFeedStatus();subscribeMarketData();
+ await loadChart();await loadFeedStatus();await loadFundamentals(selectedSymbol());subscribeMarketData();
  refreshConversationSelect(conversationId);chatRestoreInProgress=false;
 }
 async function createNewConversation(){
@@ -1272,8 +1272,35 @@ async function loadFeedStatus(){
   drawChartOverlays();
 }
 
-$("symbol").addEventListener("change",async()=>{closeLiveMarketStream(true);chartHasData=false;latestAnalysis=null;localMtfAnalysis=null;activeSnapshot=null;pinnedCursor=null;$("cursor-hud")?.classList.remove("is-pinned");$("cursor-ask-btn")?.classList.add("hidden");if($("cursor-pin-btn"))$("cursor-pin-btn").textContent="Pin cursor";loadUserDrawings();calculatePosition();subscribeMarketData();await loadChart();if(multiChart?.isActive())multiChart.setAllSymbols(selectedSymbol());await syncMarket(selectedSymbol(),"symbol-change",activeTf);connectLiveMarketStream();updateAIContextPill();scheduleChatSave();});
+async function loadFundamentals(symbol=selectedSymbol(),force=false){
+  const panel=$("fundamentals-panel");
+  if(!panel)return;
+  const route=resolveProviderRoute(symbol);
+  if(route?.assetClass!=="stocks"){panel.classList.add("hidden");return;}
+  panel.classList.remove("hidden");
+  const status=$("fundamentals-status"),content=$("fundamentals-content");
+  status.textContent="LOADING";status.className="pill warn";
+  content.innerHTML="<p class='muted-copy'>Loading company profile, reported ratios and recent SEC filings…</p>";
+  try{
+    const {data,error}=await supabase.functions.invoke("zentrix-fundamentals",{body:{symbol,force}});
+    if(error||!data?.ok)throw new Error(data?.detail||data?.error||error?.message||"Fundamentals unavailable");
+    if(selectedSymbol()!==symbol)return;
+    const sections=[["Company profile",data.profile],["Reported financial ratios",data.ratios],["Recent SEC filings",data.filings]];
+    content.innerHTML=sections.map(([title,value])=>{
+      const encoded=esc(JSON.stringify(value??{},null,2).slice(0,7000));
+      return "<details class='fundamental-section' open><summary>"+esc(title)+"</summary><pre>"+encoded+"</pre></details>";
+    }).join("")+"<p class='fundamentals-footnote'>Retrieved "+esc(new Date(data.retrieved_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}))+" IST · Source: SiftingIO · P/E, P/B and EV/EBITDA are not supplied by this ratios endpoint.</p>";
+    status.textContent="SIFTINGIO · "+symbol;status.className="pill good";
+  }catch(error){
+    if(selectedSymbol()!==symbol)return;
+    status.textContent="UNAVAILABLE";status.className="pill warn";
+    content.innerHTML="<p class='muted-copy'>"+esc(error?.message||"Could not load company fundamentals.")+"</p>";
+  }
+}
+
+$("symbol").addEventListener("change",async()=>{closeLiveMarketStream(true);chartHasData=false;latestAnalysis=null;localMtfAnalysis=null;activeSnapshot=null;pinnedCursor=null;$("cursor-hud")?.classList.remove("is-pinned");$("cursor-ask-btn")?.classList.add("hidden");if($("cursor-pin-btn"))$("cursor-pin-btn").textContent="Pin cursor";loadUserDrawings();calculatePosition();subscribeMarketData();await loadChart();if(multiChart?.isActive())multiChart.setAllSymbols(selectedSymbol());await syncMarket(selectedSymbol(),"symbol-change",activeTf);connectLiveMarketStream();loadFundamentals(selectedSymbol());updateAIContextPill();scheduleChatSave();});
 $("chart-refresh").addEventListener("click",()=>{liveStreamBlocked=false;connectLiveMarketStream();if(multiChart?.isActive())multiChart.refreshAll();syncMarket(selectedSymbol(),"manual",activeTf);});
+$("fundamentals-refresh")?.addEventListener("click",()=>loadFundamentals(selectedSymbol(),true));
 const AUTO_SYNC_MS=6*60*1000;
 setInterval(()=>{
   if(!currentSession||document.visibilityState!=="visible")return;
