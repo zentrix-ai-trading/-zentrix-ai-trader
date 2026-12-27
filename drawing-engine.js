@@ -273,7 +273,7 @@ export function renderOverlays({
         const top = Math.min(y1, y2);
         const hh = Math.max(3, Math.abs(y2 - y1));
         const ww = Math.max(4, (right - left) * prog);
-        ctx.globalAlpha = d.status === "swept" ? 0.035 : 0.105;
+        ctx.globalAlpha = d.status === "swept" ? 0.06 : isHovered ? 0.30 : 0.22;
         ctx.fillStyle = cl;
         ctx.fillRect(left, top, ww, hh);
         ctx.globalAlpha = 1;
