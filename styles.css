@@ -774,3 +774,14 @@ html,body{background:#070a09}body{font-family:var(--z-ui);background:radial-grad
 .chat-message.action-receipt-ok b{color:#9cf2b2}
 .chat-message.action-receipt-fail{background:linear-gradient(155deg,#241214,#150b0c);border:1px solid #91494d}
 .chat-message.action-receipt-fail b{color:#f5a0a0}
+
+
+/* SiftingIO company fundamentals */
+.fundamentals-panel{margin-top:10px}
+.fundamentals-panel .row-actions{display:flex;align-items:center;gap:8px}
+.fundamentals-content{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:10px}
+.fundamental-section{min-width:0;border:1px solid #243829;border-radius:8px;background:#09110c;padding:8px 10px}
+.fundamental-section summary{cursor:pointer;color:#b8d4bf;font:700 9px 'DM Mono',monospace;letter-spacing:.04em}
+.fundamental-section pre{max-height:230px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#d3e4d7;font:9px/1.55 'DM Mono',monospace;margin:8px 0 0}
+.fundamentals-footnote{grid-column:1/-1;color:#8fa496;font:8px/1.5 'DM Mono',monospace;margin:0}
+@media(max-width:900px){.fundamentals-content{grid-template-columns:1fr}}
