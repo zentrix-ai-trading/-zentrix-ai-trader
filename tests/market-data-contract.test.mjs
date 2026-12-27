@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SUPPORTED_SYMBOLS, resolveSymbolToken } from "../market-data-contract.js";
+import { SUPPORTED_SYMBOLS, resolveSymbolToken, validateClosedCandles, buildMarketDataSnapshot } from "../market-data-contract.js";
 
 test("market data contract permits only the nine active ZENTRIX symbols", () => {
   assert.deepEqual(SUPPORTED_SYMBOLS, [
@@ -13,4 +13,39 @@ test("market data contract permits only the nine active ZENTRIX symbols", () => 
   }
   assert.equal(resolveSymbolToken("GOLD"), "XAUUSD");
   assert.equal(resolveSymbolToken("BTC/USD"), "BTCUSD");
+});
+
+test("closed-candle validation preserves provider tick activity and rejects future bars", () => {
+  const nowMs = 1_000_000;
+  const accepted = validateClosedCandles([
+    { time: 800, open: 100, high: 103, low: 99, close: 102, tick_volume: 42 },
+  ], "1m", nowMs);
+  assert.equal(accepted.bars.length, 1);
+  assert.equal(accepted.bars[0].volume, 42);
+
+  const future = validateClosedCandles([
+    { time: 1_000, open: 100, high: 103, low: 99, close: 102, volume: 42 },
+  ], "1m", nowMs);
+  assert.equal(future.bars.length, 0);
+  assert.equal(future.rejected[0].reason, "future_or_not_yet_closed_timestamp");
+});
+
+test("snapshot quarantines future closed candles and future-dated ticks", () => {
+  const nowMs = 1_000_000;
+  const futureBar = buildMarketDataSnapshot({
+    symbol: "XAUUSD", timeframe: "1m", nowMs,
+    closedCandles: [{ time: 1_000, open: 100, high: 103, low: 99, close: 102 }],
+  });
+  assert.equal(futureBar.sourceStatus, "invalid_future_timestamp");
+  assert.equal(futureBar.isFresh, false);
+  assert.equal(futureBar.isStale, true);
+  assert.equal(futureBar.validation.future_timestamp_detected, true);
+
+  const futureTick = buildMarketDataSnapshot({
+    symbol: "XAUUSD", timeframe: "1m", nowMs,
+    closedCandles: [{ time: 800, open: 100, high: 103, low: 99, close: 102 }],
+    liveTick: { symbol: "XAUUSD", price: 104, receivedAtMs: nowMs + 10_000 },
+  });
+  assert.notEqual(futureTick.sourceStatus, "live");
+  assert.notEqual(futureTick.latestPriceKind, "live_tick");
 });
