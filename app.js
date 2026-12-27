@@ -7,12 +7,12 @@ import {
   analyzeTimeframe,
   analyzeMultiTimeframe,
   formatPrice,
-} from "./analysis-engine.js";
+} from "./analysis-engine.js?liquidity-zones-20261227a";
 import {
   DEFAULT_ENABLED_LAYERS,
   renderOverlays,
   snapTimestampToBar,
-} from "./drawing-engine.js?v=clean-overlay-20261227";
+} from "./drawing-engine.js?v=liquidity-zones-20261227a";
 import {
   SETUP_STATUS_META,
   createSetupRecord,
