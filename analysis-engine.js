@@ -1121,9 +1121,12 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
 
   // Freshness check
   const nowSec = options.nowSec ?? Math.floor(Date.now() / 1000);
-  const ageMs = Math.max(0, (nowSec - (last.time + step)) * 1000);
+  const rawAgeMs = (nowSec - (last.time + step)) * 1000;
+  const futureTimestamp = rawAgeMs < -5_000;
+  const ageMs = futureTimestamp ? Infinity : Math.max(0, rawAgeMs);
   const maxAgeMs = TIMEFRAME_MAX_AGE_MS[timeframe] ?? 180_000;
-  const isStale = options.skipFreshness ? false : ageMs > maxAgeMs;
+  // Test-mode freshness bypass must never turn impossible future candles into valid evidence.
+  const isStale = futureTimestamp || (!options.skipFreshness && ageMs > maxAgeMs);
 
   // Build coordinate-locked AI drawings (time in unix seconds, price numeric)
   const endTime = last.time + step * 16;
@@ -1345,7 +1348,9 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
     breakoutRetest,
     indicators: cleanIndicators,
     drawings,
-    warnings: isStale ? [`${timeframe.toUpperCase()} candle is stale (${Math.round(ageMs / 60000)}m old).`] : [],
+    warnings: futureTimestamp
+      ? [`${timeframe.toUpperCase()} candle timestamp is in the future; analysis is quarantined.`]
+      : isStale ? [`${timeframe.toUpperCase()} candle is stale (${Math.round(ageMs / 60000)}m old).`] : [],
   };
 }
 
