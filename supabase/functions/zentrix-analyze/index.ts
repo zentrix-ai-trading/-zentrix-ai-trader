@@ -385,7 +385,8 @@ function structure(bars: Bar[], timeframe: string): StructureResult {
   for (let i = scanStart; i < bars.length; i++) {
     const a = bars[i - 2], middle = bars[i - 1], third = bars[i];
     const candidateRanges: number[] = [];
-    for (let j = Math.max(1, i - 15); j < i; j++) {
+    // Exclude both the displacement candle and the third FVG candle from their own ATR baseline.
+    for (let j = Math.max(1, i - 15); j < i - 1; j++) {
       const current = bars[j], previous = bars[j - 1];
       candidateRanges.push(Math.max(current.high - current.low, Math.abs(current.high - previous.close), Math.abs(current.low - previous.close)));
     }
