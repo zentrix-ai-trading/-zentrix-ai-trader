@@ -6,17 +6,25 @@ const syncSource = readFileSync(new URL("../supabase/functions/zentrix-price-syn
 const routerSource = readFileSync(new URL("../provider-router.js", import.meta.url), "utf8");
 const analyzeSource = readFileSync(new URL("../supabase/functions/zentrix-analyze/index.ts", import.meta.url), "utf8");
 
-test("SiftingIO descending history is limited to Forex and commodities", () => {
-  assert.ok(syncSource.includes('const descending = spec.path === "forex" || spec.path === "commodities";'));
-  assert.ok(syncSource.includes('if (descending) url.searchParams.set("order", "desc");'));
-  assert.equal(syncSource.split('url.searchParams.set("order", "desc");').length - 1, 1);
+test("SiftingIO 1m history covers the last trading session across weekends", () => {
+  assert.ok(syncSource.includes('"1m": (spec.path === "forex" || spec.path === "commodities" || spec.path === "stocks") ? 5 * 86_400_000 : 6 * 3_600_000'));
+  assert.ok(syncSource.includes('baseUrl.searchParams.set("start", new Date(Date.now() - lookbackMs).toISOString());'));
 });
 
-test("SiftingIO applies documented per-market page limits and bounded recent windows", () => {
-  assert.ok(syncSource.includes('const pageLimit = descending ? Math.min(frame.size, 2000) : spec.path === "stocks" ? 1000 : 2000;'));
-  assert.ok(syncSource.includes('url.searchParams.set("limit", String(pageLimit));'));
-  assert.ok(syncSource.includes('const minimumLookbackMs = spec.path === "stocks" ? 2 * 86_400_000 : descending ? 7 * 86_400_000 : 0;'));
-  assert.ok(syncSource.includes('const lookbackMs = Math.max(frame.ms * frame.size * 2, minimumLookbackMs);'));
+test("SiftingIO timeframe refresh is isolated and partial failures stay degraded", () => {
+  assert.ok(syncSource.includes("Promise.allSettled(baseFrames.map(async tf=>"));
+  assert.ok(syncSource.includes('status:"degraded",last_error_at:new Date().toISOString(),last_error_summary:summary'));
+  assert.ok(syncSource.includes('if(results.length===0) return reply({ok:false'));
+  assert.ok(syncSource.includes("Failed timeframes remain stale and cannot qualify a trade."));
+  assert.ok(!syncSource.includes('status:"connected",last_success_at:new Date().toISOString(),last_error_at:null,last_error_summary:null\n      }).eq("id",source.id);\n    return reply({ok:true,provider:"SiftingIO",symbol,asset_class:spec.assetClass'));
+});
+
+test("stale historical OHLC can be analyzed but cannot qualify a trade", () => {
+  assert.ok(analyzeSource.includes("if (enough && validQuality && sourceRecord) {"));
+  assert.ok(analyzeSource.includes('dataQuality = sourceTrusted ? "verified" : Object.values(freshness).every(Boolean) ? "unapproved" : "stale";'));
+  assert.ok(analyzeSource.includes("Per-timeframe freshness:"));
+  assert.ok(analyzeSource.includes("historical/reference context only"));
+  assert.ok(analyzeSource.includes("sourceTrusted && mandatory"));
 });
 
 test("provider routing keeps Binance primary for BTC and ETH and SiftingIO as explicit fallback", () => {

@@ -98,14 +98,14 @@ async function throttleSiftingRequests() {
   lastSiftingRequestAt = Date.now();
 }
 async function fetchBars(key: string, symbol: string, spec: {path:string;providerSymbol:string;assetClass:string}, frame: Frame) {
-  const url = new URL(`https://api.sifting.io/v1/hist/${spec.path}/${encodeURIComponent(spec.providerSymbol)}/bars`);
-  url.searchParams.set("interval", frame.interval);
+  const baseUrl = new URL(`https://api.sifting.io/v1/hist/${spec.path}/${encodeURIComponent(spec.providerSymbol)}/bars`);
+  baseUrl.searchParams.set("interval", frame.interval);
   // Bound the requested window to recent chart history, then follow SiftingIO's
   // opaque cursor so a capped page can never masquerade as a complete response.
   // Pull enough context to repair multi-month chart gaps, not just a tiny recent page.
   // The page cursor handles intervals whose requested range exceeds one provider page.
   const lookbackByTimeframe: Record<string, number> = {
-    "1m": 6 * 3_600_000,
+    "1m": (spec.path === "forex" || spec.path === "commodities" || spec.path === "stocks") ? 5 * 86_400_000 : 6 * 3_600_000,
     "5m": 3 * 86_400_000,
     "15m": 14 * 86_400_000,
     "30m": 30 * 86_400_000,
@@ -113,23 +113,19 @@ async function fetchBars(key: string, symbol: string, spec: {path:string;provide
     "4h": 365 * 86_400_000,
     "1d": 730 * 86_400_000,
   };
-  const descending = spec.path === "forex" || spec.path === "commodities";
-  const minimumLookbackMs = spec.path === "stocks" ? 2 * 86_400_000 : descending ? 7 * 86_400_000 : 0;
-  const lookbackMs = Math.max(frame.ms * frame.size * 2, minimumLookbackMs);
-  const pageLimit = descending ? Math.min(frame.size, 2000) : spec.path === "stocks" ? 1000 : 2000;
-  url.searchParams.set("start", new Date(Date.now() - lookbackMs).toISOString());
-  url.searchParams.set("limit", String(pageLimit));
-  if (descending) url.searchParams.set("order", "desc");
+  const lookbackMs = lookbackByTimeframe[frame.timeframe] ?? 14 * 86_400_000;
+  baseUrl.searchParams.set("start", new Date(Date.now() - lookbackMs).toISOString());
+  baseUrl.searchParams.set("limit", String(spec.path === "stocks" ? 1000 : 2000));
   const collected: any[] = [];
   const seenCursors = new Set<string>();
   let cursor: string | null = null;
   for (let page = 0; page < 10; page++) {
-    const pageUrl = new URL(url);
-    if (cursor) pageUrl.searchParams.set("cursor", cursor);
-    let response: Response | undefined;
+    const url = new URL(baseUrl);
+    if (cursor) url.searchParams.set("cursor", cursor);
+    let response: Response | null = null;
     for (let attempt = 0; attempt < 3; attempt++) {
       await throttleSiftingRequests();
-      response = await fetch(pageUrl, {
+      response = await fetch(url, {
         headers: { "X-API-Key": key, "Accept": "application/json", "Accept-Encoding": "gzip" },
         signal: AbortSignal.timeout(15_000),
       });
@@ -269,7 +265,7 @@ Deno.serve(async (req: Request) => {
     const stale = isCron ? selected : selected.filter(tf=>!checks.find(x=>x.timeframe===tf)?.fresh);
     const output: Record<string,number> = {};
     const baseFrames = stale.filter(tf=>tf==="4h").length ? [...new Set([...stale.filter(tf=>tf!=="4h"),"1h"])] : stale;
-    const results = await Promise.all(baseFrames.map(async tf=>{
+    const settled = await Promise.allSettled(baseFrames.map(async tf=>{
       const frame=frames.find(x=>x.timeframe===tf)!;
       const fetched=await fetchBars(apiKey,symbol,spec,frame);
       const normalized=fetched.candles;
@@ -290,30 +286,55 @@ Deno.serve(async (req: Request) => {
       output[String(tf)]=rows.length;
       return {tf,rows};
     }));
+    const results: Array<{tf:string;rows:any[]}> = [];
+    const failures: Record<string,string> = {};
+    settled.forEach((result,index)=>{
+      if(result.status==="fulfilled") results.push(result.value);
+      else failures[baseFrames[index]]=String(result.reason instanceof Error?result.reason.message:result.reason).slice(0,220);
+    });
     if(stale.includes("4h")){
       const hourly=results.find(x=>x.tf==="1h")?.rows ?? [];
-      const normalized=hourly.map(r=>({openTime:Date.parse(r.raw_metadata.candle_open),closeTime:Date.parse(r.observed_at),
-        o:Number(r.open_price),h:Number(r.high_price),l:Number(r.low_price),c:Number(r.close_price),volume:r.tick_volume}));
-      const four=aggregate4h(normalized,Date.now(),spec.assetClass);
-      if(four.length<1) throw new Error("SiftingIO did not return enough contiguous 1h candles to construct a completed 4h candle.");
-      const rows=four.map(row=>({
-        instrument_symbol:symbol,source_id:source.id,timeframe:"4h",
-        observed_at:new Date(row.closeTime).toISOString(),received_at:new Date().toISOString(),
-        open_price:row.o,high_price:row.h,low_price:row.l,close_price:row.c,last_price:row.c,
-        tick_volume:row.volume,is_delayed:false,quality_status:"valid",
-        raw_metadata:{provider_name:"SiftingIO",provider_symbol:spec.providerSymbol,asset_class:spec.assetClass,
-          provider_timezone:"UTC",candle_open:new Date(row.openTime).toISOString(),closed_candle:true,
-          price_component:"aggregated_reference",derived_from:"SiftingIO 1h OHLCV",constituent_count:4}
-      }));
-      const {error}=await admin.from("market_data").upsert(rows,{onConflict:"source_id,instrument_symbol,timeframe,observed_at"});
-      if(error) throw new Error("Database write failed for 4h: "+error.message);
-      output["4h"]=rows.length;
+      if(!hourly.length){
+        failures["4h"]="Cannot construct 4h candles because the 1h refresh did not succeed.";
+      } else {
+        const normalized=hourly.map(r=>({openTime:Date.parse(r.raw_metadata.candle_open),closeTime:Date.parse(r.observed_at),
+          o:Number(r.open_price),h:Number(r.high_price),l:Number(r.low_price),c:Number(r.close_price),volume:r.tick_volume}));
+        const four=aggregate4h(normalized,Date.now(),spec.assetClass);
+        if(four.length<1){
+          failures["4h"]="SiftingIO did not return enough contiguous completed 1h candles to construct a 4h candle.";
+        } else {
+          const rows=four.map(row=>({
+            instrument_symbol:symbol,source_id:source.id,timeframe:"4h",
+            observed_at:new Date(row.closeTime).toISOString(),received_at:new Date().toISOString(),
+            open_price:row.o,high_price:row.h,low_price:row.l,close_price:row.c,last_price:row.c,
+            tick_volume:row.volume,is_delayed:false,quality_status:"valid",
+            raw_metadata:{provider_name:"SiftingIO",provider_symbol:spec.providerSymbol,asset_class:spec.assetClass,
+              provider_timezone:"UTC",candle_open:new Date(row.openTime).toISOString(),closed_candle:true,
+              price_component:"aggregated_reference",derived_from:"SiftingIO 1h OHLCV",constituent_count:4}
+          }));
+          const {error}=await admin.from("market_data").upsert(rows,{onConflict:"source_id,instrument_symbol,timeframe,observed_at"});
+          if(error) failures["4h"]="Database write failed for 4h: "+error.message;
+          else output["4h"]=rows.length;
+        }
+      }
     }
-    await admin.from("data_sources").update({
-      status:"connected",last_success_at:new Date().toISOString(),last_error_at:null,last_error_summary:null
-    }).eq("id",source.id);
-    return reply({ok:true,provider:"SiftingIO",symbol,asset_class:spec.assetClass,timeframes:selected,closed_candles_stored:output,
-      note:"SiftingIO OHLCV reference bars. FX/commodity prices are aggregated reference data, not executable broker quotes."});
+    if(Object.keys(failures).length===0){
+      await admin.from("data_sources").update({
+        status:"connected",last_success_at:new Date().toISOString(),last_error_at:null,last_error_summary:null
+      }).eq("id",source.id);
+    } else {
+      const summary=Object.entries(failures).map(([tf,message])=>tf+": "+message).join(" | ").slice(0,900);
+      await admin.from("data_sources").update({
+        status:"degraded",last_error_at:new Date().toISOString(),last_error_summary:summary
+      }).eq("id",source.id);
+    }
+    if(results.length===0) return reply({ok:false,provider:"SiftingIO",symbol,errors:failures,
+      note:"No requested timeframe refreshed. Existing cached candles were not marked fresh."},502);
+    return reply({ok:true,partial:Object.keys(failures).length>0,provider:"SiftingIO",symbol,asset_class:spec.assetClass,
+      timeframes:selected,closed_candles_stored:output,errors:failures,
+      note:Object.keys(failures).length
+        ?"Partial refresh only. Failed timeframes remain stale and cannot qualify a trade."
+        :"SiftingIO OHLCV reference bars. FX/commodity prices are aggregated reference data, not executable broker quotes."});
   } catch(error) {
     const detail=String(error instanceof Error?error.message:error).slice(0,300);
     console.error("ZENTRIX SiftingIO price sync failed",detail);
