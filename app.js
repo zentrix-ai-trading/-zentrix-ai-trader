@@ -308,7 +308,7 @@ function buildLocalChartFallback(context,prompt=""){
  lines.push("**Trade qualification:** Not provided. Stale/inconsistent snapshots, unverified provider terms, missing broker quotes or unavailable news must not be treated as a valid setup.");
  lines.push("**Your request:** "+String(prompt||"Review the chart").slice(0,240));
  lines.push("For a full AI interpretation, the OpenRouter account needs sufficient credits. The deterministic chart evidence remains available without inventing missing market facts.");
- return lines.join("\\n");
+ return lines.join("\n");
 }
 async function askOpenRouter(prompt,symbol=selectedSymbol(),onChunk=null){
  const model=selectedOpenRouterModel(),chart_context=buildConversationChartContext(symbol);
