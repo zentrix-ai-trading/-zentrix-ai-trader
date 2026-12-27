@@ -43,7 +43,30 @@ function normalizeRows(raw: any[], frame: Frame, now: number) {
   }
   return { candles: [...byOpen.values()].sort((a,b)=>a.openTime-b.openTime), rejected };
 }
-function aggregate4h(hourBars: any[], now: number) {
+function aggregate4h(hourBars: any[], now: number, assetClass = "") {
+  // US equity hourly bars are session-anchored (e.g. 09:30 ET), not UTC-hour
+  // aligned. Group each contiguous regular-session run from its first bar.
+  if (assetClass === "stocks") {
+    const sorted = [...hourBars].sort((a,b)=>a.openTime-b.openTime);
+    const sessions: any[][] = [];
+    for (const bar of sorted) {
+      const current = sessions[sessions.length-1];
+      if (!current || bar.openTime !== current[current.length-1].openTime + 3_600_000) sessions.push([bar]);
+      else current.push(bar);
+    }
+    return sessions.flatMap(session => {
+      const output: any[] = [];
+      for (let i=0; i+4<=session.length; i+=4) {
+        const group = session.slice(i,i+4);
+        const openTime = group[0].openTime, closeTime = group[3].closeTime;
+        if (closeTime > now) continue;
+        output.push({openTime,closeTime,o:group[0].o,h:Math.max(...group.map(x=>x.h)),
+          l:Math.min(...group.map(x=>x.l)),c:group[3].c,
+          volume:group.reduce((sum,x)=>sum+(Number(x.volume)||0),0)});
+      }
+      return output;
+    });
+  }
   const groups = new Map<number, any[]>();
   for (const bar of hourBars) {
     const bucket = Math.floor(bar.openTime / 14_400_000) * 14_400_000;
@@ -176,7 +199,7 @@ Deno.serve(async (req: Request) => {
       const hourly=results.find(x=>x.tf==="1h")?.rows ?? [];
       const normalized=hourly.map(r=>({openTime:Date.parse(r.raw_metadata.candle_open),closeTime:Date.parse(r.observed_at),
         o:Number(r.open_price),h:Number(r.high_price),l:Number(r.low_price),c:Number(r.close_price),volume:r.tick_volume}));
-      const four=aggregate4h(normalized,Date.now());
+      const four=aggregate4h(normalized,Date.now(),spec.assetClass);
       if(four.length<1) throw new Error("SiftingIO did not return enough contiguous 1h candles to construct a completed 4h candle.");
       const rows=four.map(row=>({
         instrument_symbol:symbol,source_id:source.id,timeframe:"4h",
