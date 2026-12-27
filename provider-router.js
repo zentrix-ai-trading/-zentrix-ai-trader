@@ -22,7 +22,7 @@ const CRYPTO = Object.freeze({
 });
 const METALS = new Set(["XAUUSD","XAGUSD"]);
 const FX = new Set(["EURUSD","GBPUSD","USDJPY","USDCHF","USDCAD","AUDUSD","NZDUSD","EURJPY","GBPJPY","EURGBP","EURCHF","EURCAD","EURAUD","EURNZD","GBPCHF","GBPCAD","GBPAUD","GBPNZD","AUDJPY","AUDCAD","AUDCHF","AUDNZD","NZDJPY","NZDCAD","NZDCHF","CADJPY","CADCHF","CHFJPY"]);
-const STOCKS = new Set(["QQQ","SPY","DIA","AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","AMD"]);
+const STOCKS = new Set(["NVDA","US100","NASDAQ"]);
 export function resolveProviderRoute(input) {
   const symbol=String(input||"").trim().toUpperCase();
   if(CRYPTO[symbol]) return {
