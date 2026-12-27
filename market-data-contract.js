@@ -173,7 +173,8 @@ export function buildMarketDataSnapshot({
     if (
       [t, o, h, l, c].every(Number.isFinite) &&
       o > 0 && h >= Math.max(o, c, l) && l <= Math.min(o, c, h) &&
-      (!lastClosed || t >= lastClosed.time)
+      (t > 1e12 ? t / 1000 : t) <= nowMs / 1000 + 5 &&
+      (!lastClosed || (t > 1e12 ? t / 1000 : t) >= lastClosed.time)
     ) {
       cleanForming = {
         time: t > 1e12 ? Math.floor(t / 1000) : t,
@@ -248,7 +249,7 @@ export function buildMarketDataSnapshot({
     latestPriceKind,
     latestCandleTime: cleanForming?.time ?? lastClosed?.time ?? null,
     candleAgeSeconds: Number.isFinite(candleAgeMs) ? Math.round(candleAgeMs / 1000) : null,
-    liveTickAgeSeconds: Number.isFinite(tickAgeMs) ? Math.round(tickAgeMs / 1000) : null,
+    liveTickAgeSeconds: Number.isFinite(tickAgeMs) && tickAgeMs >= -5_000 ? Math.round(Math.max(0, tickAgeMs) / 1000) : null,
     fetchedAt: new Date(fetchedAtMs).toISOString(),
     validation: {
       accepted: cleanClosed.length,
