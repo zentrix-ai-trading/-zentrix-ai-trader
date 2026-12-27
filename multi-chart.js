@@ -17,7 +17,7 @@ import {
 } from "./analysis-engine.js";
 import { validateClosedCandles, buildMarketDataSnapshot } from "./market-data-contract.js";
 import { resolveProviderRoute, fetchBinanceCandles } from "./provider-router.js";
-import { renderOverlays, DEFAULT_ENABLED_LAYERS } from "./drawing-engine.js";
+import { renderOverlays, DEFAULT_ENABLED_LAYERS } from "./drawing-engine.js?v=clean-overlay-20261227";
 
 const DEFAULT_PANEL_TFS = ["15m", "1h", "4h", "1d"];
 const ALL_TFS = [
