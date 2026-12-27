@@ -92,32 +92,41 @@ function aggregate4h(hourBars: any[], now: number, assetClass = "") {
   });
 }
 async function fetchBars(key: string, symbol: string, spec: {path:string;providerSymbol:string}, frame: Frame) {
-  const url = new URL(`https://api.sifting.io/v1/hist/${spec.path}/${encodeURIComponent(spec.providerSymbol)}/bars`);
-  url.searchParams.set("interval", frame.interval);
-  // SiftingIO only supports descending order for Forex and commodities.
-  // Stocks and crypto are ascending-only: request a bounded recent window and
-  // a sufficiently large page so the first page reaches the latest candle.
-  const descending = spec.path === "forex" || spec.path === "commodities";
-  const minimumLookbackMs = spec.path === "stocks" ? 2 * 86_400_000 : descending ? 7 * 86_400_000 : 0;
+  const baseUrl = new URL(`https://api.sifting.io/v1/hist/${spec.path}/${encodeURIComponent(spec.providerSymbol)}/bars`);
+  baseUrl.searchParams.set("interval", frame.interval);
+  // Bound the requested window to recent chart history, then follow SiftingIO's
+  // opaque cursor so a capped page can never masquerade as a complete response.
+  const minimumLookbackMs = spec.path === "stocks" ? 5 * 86_400_000 : 14 * 86_400_000;
   const lookbackMs = Math.max(frame.ms * frame.size * 2, minimumLookbackMs);
-  url.searchParams.set("start", new Date(Date.now() - lookbackMs).toISOString());
-  // SiftingIO stock bars cap at 1,000 rows; crypto bars allow up to 5,000.
-  // Keep the recent stock window below that cap (two regular sessions max).
-  const pageLimit = descending ? Math.min(frame.size, 2000) : spec.path === "stocks" ? 1000 : 2000;
-  url.searchParams.set("limit", String(pageLimit));
-  if (descending) url.searchParams.set("order", "desc");
-  const response = await fetch(url, {
-    headers: { "X-API-Key": key, "Accept": "application/json", "Accept-Encoding": "gzip" },
-    signal: AbortSignal.timeout(15_000),
-  });
-  const text = await response.text();
-  let payload: any;
-  try { payload = JSON.parse(text); } catch { throw new Error("SiftingIO returned a non-JSON response (HTTP " + response.status + ")."); }
-  if (!response.ok || !Array.isArray(payload?.data)) {
-    const detail = String(payload?.message ?? payload?.error ?? "No OHLCV data array returned").slice(0,180);
-    throw new Error("SiftingIO " + spec.providerSymbol + " " + frame.interval + " failed (HTTP " + response.status + "): " + detail);
+  baseUrl.searchParams.set("start", new Date(Date.now() - lookbackMs).toISOString());
+  baseUrl.searchParams.set("limit", String(spec.path === "stocks" ? 1000 : 2000));
+  const collected: any[] = [];
+  const seenCursors = new Set<string>();
+  let cursor: string | null = null;
+  for (let page = 0; page < 10; page++) {
+    const url = new URL(baseUrl);
+    if (cursor) url.searchParams.set("cursor", cursor);
+    const response = await fetch(url, {
+      headers: { "X-API-Key": key, "Accept": "application/json", "Accept-Encoding": "gzip" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const text = await response.text();
+    let payload: any;
+    try { payload = JSON.parse(text); } catch { throw new Error("SiftingIO returned a non-JSON response (HTTP " + response.status + ")."); }
+    if (!response.ok || !Array.isArray(payload?.data)) {
+      const detail = String(payload?.message ?? payload?.error ?? "No OHLCV data array returned").slice(0,180);
+      throw new Error("SiftingIO " + spec.providerSymbol + " " + frame.interval + " failed (HTTP " + response.status + "): " + detail);
+    }
+    collected.push(...payload.data);
+    const next = typeof payload?.meta?.next_cursor === "string" && payload.meta.next_cursor.length
+      ? payload.meta.next_cursor : null;
+    if (!next) break;
+    if (seenCursors.has(next)) throw new Error("SiftingIO returned a repeated pagination cursor for " + spec.providerSymbol + ".");
+    seenCursors.add(next);
+    cursor = next;
+    if (page === 9) throw new Error("SiftingIO history exceeded the safe 10-page sync cap; refusing partial-history success.");
   }
-  return normalizeRows(payload.data, frame, Date.now(), spec.assetClass);
+  return normalizeRows(collected, frame, Date.now(), spec.assetClass);
 }
 
 Deno.serve(async (req: Request) => {
