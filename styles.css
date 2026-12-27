@@ -1193,3 +1193,30 @@ body{--z-spot-x:50%;--z-spot-y:22%}body::before{will-change:transform,opacity;an
  #chart .chart-instrument-overlay{top:9px;left:10px;max-width:calc(100% - 80px)}
  #chart .chart-instrument-overlay #chart-instrument-name{font-size:11px}
 }
+
+
+/* Chart instrument tag: contained, single-line and visually aligned with ZENTRIX. */
+#chart{position:relative;overflow:hidden;isolation:isolate}
+#chart .chart-instrument-overlay{
+ position:absolute;z-index:20;top:10px;left:10px;
+ width:max-content;max-width:calc(100% - 94px);
+ min-width:0;overflow:hidden;pointer-events:none;
+ display:flex;align-items:center;
+ padding:5px 9px 5px 8px;
+ border:1px solid rgba(112,190,133,.34);
+ border-left:2px solid #83d69a;
+ border-radius:6px;
+ background:rgba(7,17,11,.88);
+ box-shadow:0 2px 9px rgba(0,0,0,.28),inset 0 1px rgba(220,255,228,.045);
+}
+#chart .chart-instrument-overlay #chart-instrument-name{
+ display:block;min-width:0;max-width:100%;overflow:hidden;
+ color:#c9f3d2;
+ font:600 11px/1.25 'Space Grotesk',Manrope,system-ui,sans-serif;
+ letter-spacing:.025em;text-shadow:none;
+ white-space:nowrap;text-overflow:ellipsis;
+}
+@media(max-width:600px){
+ #chart .chart-instrument-overlay{top:8px;left:8px;max-width:calc(100% - 82px);padding:4px 7px 4px 6px}
+ #chart .chart-instrument-overlay #chart-instrument-name{font-size:10px}
+}
