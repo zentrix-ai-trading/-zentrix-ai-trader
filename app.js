@@ -61,9 +61,11 @@ function rememberChartSnapshot(symbol,timeframe,provider,snapshot){
  chartSnapshotCache.set(key,{provider,snapshot,storedAt:Date.now()});
  while(chartSnapshotCache.size>24)chartSnapshotCache.delete(chartSnapshotCache.keys().next().value);
 }
-function renderCachedChartSnapshot(symbol,timeframe){
+function renderCachedChartSnapshot(symbol,timeframe,route){
  const entry=chartSnapshotCache.get(symbol+"|"+timeframe);
  if(!entry?.snapshot?.closedCandles?.length||!candleSeries)return false;
+ if(route?.primaryProvider==="Binance"&&entry.provider!=="Binance")return false;
+ if(route?.primaryProvider!=="Binance"&&entry.provider!=="SiftingIO")return false;
  const previousHasData=chartHasData,old=entry.snapshot;
  const snapshot=buildMarketDataSnapshot({
   symbol,timeframe,provider:entry.provider,providerSymbol:old.providerSymbol,
@@ -1002,7 +1004,7 @@ async function loadChart(){
   liveChartContext=null;
   if(!chart)initChart();
   if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
-  const hadCachedSnapshot=renderCachedChartSnapshot(symbol,tf);
+  const hadCachedSnapshot=renderCachedChartSnapshot(symbol,tf,route);
   if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
     activeChartProvider="Binance";
     $("chart-symbol").textContent=symbol+" · "+route.providerSymbols.binance;
