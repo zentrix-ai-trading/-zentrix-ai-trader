@@ -63,6 +63,9 @@ export function createMultiChartManager({
   let resizeObserver = null;
   let destroyed = false;
 
+  // In-memory candle snapshots make chart re-entry paint immediately; network refresh is background.
+  const panelDataCache = new Map();
+
   const panels = DEFAULT_PANEL_TFS.map((tf, index) => ({
     index,
     symbol: getInitialSymbol?.() || "XAUUSD",
@@ -374,6 +377,34 @@ export function createMultiChartManager({
     panel.emptyEl.textContent = `Loading ${reqSymbol} ${reqTf}…`;
     panel.statusEl.textContent = "SYNC";
     panel.statusEl.className = "mc-badge muted";
+    // Paint the last validated snapshot synchronously before starting Supabase/Binance I/O.
+    const cacheKey = reqSymbol + "|" + reqTf;
+    const cachedRows = panelDataCache.get(cacheKey);
+    if (cachedRows && !resolveProviderRoute(reqSymbol)?.browserDirectRest) {
+      try {
+        const cachedValid = validateClosedCandles(cachedRows, reqTf);
+        const cachedSnapshot = buildMarketDataSnapshot({
+          symbol: reqSymbol, timeframe: reqTf, provider: "SiftingIO",
+          providerSymbol: resolveProviderRoute(reqSymbol)?.providerSymbols?.siftingio || reqSymbol,
+          quoteBasis: resolveProviderRoute(reqSymbol)?.quoteBasis || null,
+          closedCandles: cachedValid.bars, rejectedCount: cachedValid.rejected.length,
+          duplicatesRemoved: cachedValid.duplicatesRemoved,
+        });
+        if (cachedSnapshot.barCount) {
+          panel.snapshot = cachedSnapshot; panel.bars = cachedSnapshot.closedCandles;
+          panel.barTimes = cachedSnapshot.closedCandles.map((b) => b.time);
+          panel.series.setData(cachedSnapshot.closedCandles.map(({time,open,high,low,close}) => ({time,open,high,low,close})));
+          panel.chart.timeScale().fitContent(); panel.emptyEl.style.display = "none";
+          panel.lastPrice = cachedSnapshot.latestPrice; panel.lastTime = cachedSnapshot.latestCandleTime;
+          panel.priceEl.textContent = formatPrice(cachedSnapshot.latestPrice);
+          panel.provider = "SiftingIO"; panel.freshness = "SIFTINGIO · CACHED";
+          panel.statusEl.textContent = "SIFTINGIO · CACHED"; panel.statusEl.className = "mc-badge warn";
+          panel.analysis = analyzeTimeframe(cachedSnapshot.closedCandles, reqTf, {skipFreshness:false});
+          renderPanelOverlays(panel);
+          if (panel.index === activeIndex) onActiveChange?.(getActiveSnapshot());
+        }
+      } catch (_) { /* cache is only an instant-render hint; live query remains authoritative */ }
+    }
 
     try {
       const route = resolveProviderRoute(reqSymbol);
@@ -448,6 +479,7 @@ export function createMultiChartManager({
       // provider metadata so retained legacy rows cannot override current data.
       panel.provider = "SiftingIO";
       const filtered = stored.filter((r) => r.raw_metadata?.provider_name === "SiftingIO");
+      panelDataCache.set(cacheKey, filtered);
       const { bars: valid, rejected, duplicatesRemoved } = validateClosedCandles(filtered, reqTf);
 
       const snapshot = buildMarketDataSnapshot({
