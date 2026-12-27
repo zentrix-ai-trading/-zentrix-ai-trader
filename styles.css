@@ -1013,3 +1013,12 @@ body{--z-spot-x:50%;--z-spot-y:22%}body::before{will-change:transform,opacity;an
 .market-picker-modal{margin:0!important;z-index:2147483647!important}
 .market-picker-modal::backdrop{background:var(--m3-scrim);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
 .market-picker-modal.open{pointer-events:auto!important}
+
+/* Chat archive rows: select and delete are integrated into each saved item. */
+.archive-row{display:flex;align-items:center;gap:8px;width:100%;padding:6px;border:1px solid #1e3525;border-radius:11px;background:#09120c;}
+.archive-row[aria-selected="true"]{border-color:#6da87a;background:#102018;}
+.archive-chat-choice{flex:1;min-width:0;text-align:left;border:0;background:transparent;color:#dcefe1;padding:10px 9px;font:600 12px var(--z-ui,Manrope,sans-serif);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.archive-trash{flex:0 0 36px;width:36px;height:36px;display:grid;place-items:center;border:1px solid #57312d;border-radius:9px;background:#25110f;color:#e58b7e;cursor:pointer;transition:background .2s,border-color .2s;}
+.archive-trash svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;}
+.archive-trash:hover,.archive-trash:focus-visible{background:#451c19;border-color:#c66e61;outline:0;}
+.archive-list{display:flex;flex-direction:column;gap:8px;}
