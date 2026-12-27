@@ -76,3 +76,11 @@ test("OpenRouter streaming retries low-credit requests with a compact budget", (
   assert.ok(streamSource.includes("requestStream(384)"));
   assert.ok(streamSource.includes('code: insufficientCredits ? "AI_CREDITS_INSUFFICIENT" : "AI_PROVIDER_REQUEST_FAILED"'));
 });
+
+test("OpenRouter credit exhaustion falls back to verified local chart evidence", () => {
+  const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  assert.ok(appSource.includes("function buildLocalChartFallback(context,prompt="));
+  assert.ok(appSource.includes("const fallback=buildLocalChartFallback(chart_context,prompt);"));
+  assert.ok(appSource.includes("historical context only; do not qualify a trade."));
+  assert.ok(appSource.includes("No validated closed OHLC candles were included"));
+});
