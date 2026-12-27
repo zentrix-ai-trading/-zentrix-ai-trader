@@ -12,7 +12,7 @@ import {
   DEFAULT_ENABLED_LAYERS,
   renderOverlays,
   snapTimestampToBar,
-} from "./drawing-engine.js";
+} from "./drawing-engine.js?v=direction-colours-20261227f";
 import {
   SETUP_STATUS_META,
   createSetupRecord,
@@ -21,7 +21,7 @@ import {
   addSetupDeduplicated,
   setupToChartDrawing,
 } from "./setup-tracker.js";
-import { createMultiChartManager } from "./multi-chart.js";
+import { createMultiChartManager } from "./multi-chart.js?v=direction-colours-20261227f";
 import {
   validateClosedCandles,
   buildMarketDataSnapshot,
@@ -936,7 +936,7 @@ function initChart(){
   if(!window.LightweightCharts){setChartMessage("Chart engine did not load.<br><small>Check your connection and reload Zentrix.</small>");return;}
   const host=$("chart");if(!host||host.clientWidth<10)return;
   chart=LightweightCharts.createChart(host,{width:host.clientWidth,height:host.clientHeight,layout:{background:{type:"solid",color:"#080d12"},textColor:"#8794a6",fontFamily:"DM Mono, monospace",fontSize:10},grid:{vertLines:{color:"#111b26",style:1},horzLines:{color:"#111b26",style:1}},rightPriceScale:{borderColor:"#263342",autoScale:true,scaleMargins:{top:.08,bottom:.12}},timeScale:{borderColor:"#263342",timeVisible:true,secondsVisible:false,rightOffset:8,barSpacing:8,minBarSpacing:3,tickMarkFormatter:(time)=>kolkataDate(time,activeTf==="4h"||activeTf==="1d")},localization:{timeFormatter:(time)=>kolkataDate(time,true)},crosshair:{mode:0,vertLine:{color:"#6fc285aa",width:1,style:2,labelBackgroundColor:"#162b1c"},horzLine:{color:"#6fc285aa",width:1,style:2,labelBackgroundColor:"#162b1c"}},handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:true},handleScale:{axisPressedMouseMove:true,mouseWheel:true,pinch:true}});
-  candleSeries=chart.addCandlestickSeries({upColor:"#a7d7b2",downColor:"#df8f91",borderUpColor:"#a7d7b2",borderDownColor:"#df8f91",wickUpColor:"#a7d7b2",wickDownColor:"#df8f91",lastValueVisible:false,priceLineVisible:false});
+  candleSeries=chart.addCandlestickSeries({upColor:"#22c55e",downColor:"#ef4444",borderUpColor:"#22c55e",borderDownColor:"#ef4444",wickUpColor:"#22c55e",wickDownColor:"#ef4444",lastValueVisible:false,priceLineVisible:false});
   overlayCanvas=document.createElement("canvas");overlayCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:20";host.appendChild(overlayCanvas);overlayCtx=overlayCanvas.getContext("2d");overlayCanvas.style.pointerEvents="none";overlayCanvas.style.touchAction="none";
   ["pointerdown","pointermove","pointerup","pointercancel"].forEach(type=>overlayCanvas.addEventListener(type,({pointerdown:onDrawingPointerDown,pointermove:onDrawingPointerMove,pointerup:onDrawingPointerUp,pointercancel:onDrawingPointerUp})[type]));
   chart.timeScale().subscribeVisibleLogicalRangeChange(()=>drawChartOverlays());

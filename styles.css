@@ -1044,3 +1044,32 @@ body{--z-spot-x:50%;--z-spot-y:22%}body::before{will-change:transform,opacity;an
 .archive-chat-choice.selected{color:#bff0c9}
 .archive-trash:disabled{opacity:.5;cursor:wait}
 @media(max-width:600px){.archive-trigger{min-height:38px}.chat-archive-dialog{width:calc(100vw - 20px);max-height:82vh}.archive-head{padding:16px}.archive-list{padding:10px}}
+
+
+/* DIRECTIONAL COLOUR CONTRACT — trading convention: bullish/long = green; bearish/short = red.
+   These selectors intentionally follow the full luxury theme so active/hover states cannot
+   repaint a bearish cell green or leave its text green with only a red border. */
+:root{
+ --zt-bull:#22c55e;
+ --zt-bull-soft:rgba(34,197,94,.13);
+ --zt-bull-border:rgba(34,197,94,.72);
+ --zt-bull-glow:rgba(34,197,94,.22);
+ --zt-bear:#ef4444;
+ --zt-bear-soft:rgba(239,68,68,.14);
+ --zt-bear-border:rgba(239,68,68,.78);
+ --zt-bear-glow:rgba(239,68,68,.24);
+}
+.mtf-cell.bull,.mtf-cell.bull.is-active,.mtf-cell.bull:hover{
+ background:linear-gradient(180deg,rgba(20,83,45,.42),rgba(5,46,22,.34))!important;
+ border-color:var(--zt-bull-border)!important;color:#4ade80!important;
+ box-shadow:inset 0 1px rgba(74,222,128,.2),0 0 16px var(--zt-bull-glow)!important;
+}
+.mtf-cell.bull b,.mtf-cell.bull span{color:#4ade80!important}
+.mtf-cell.bear,.mtf-cell.bear.is-active,.mtf-cell.bear:hover{
+ background:linear-gradient(180deg,rgba(127,29,29,.42),rgba(69,10,10,.36))!important;
+ border-color:var(--zt-bear-border)!important;color:#f87171!important;
+ box-shadow:inset 0 1px rgba(248,113,113,.2),0 0 16px var(--zt-bear-glow)!important;
+}
+.mtf-cell.bear b,.mtf-cell.bear span{color:#f87171!important}
+.mtf-cell.bear::before{background:linear-gradient(115deg,transparent 15%,rgba(248,113,113,.24) 48%,transparent 78%)!important}
+.mtf-cell.bull::before{background:linear-gradient(115deg,transparent 15%,rgba(74,222,128,.22) 48%,transparent 78%)!important}

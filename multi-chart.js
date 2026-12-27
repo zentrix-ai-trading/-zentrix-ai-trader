@@ -241,12 +241,12 @@ export function createMultiChartManager({
     });
 
     const series = chart.addCandlestickSeries({
-      upColor: "#8be09e",
-      downColor: "#e68587",
-      borderUpColor: "#8be09e",
-      borderDownColor: "#e68587",
-      wickUpColor: "#8be09e",
-      wickDownColor: "#e68587",
+      upColor: "#22c55e",
+      downColor: "#ef4444",
+      borderUpColor: "#22c55e",
+      borderDownColor: "#ef4444",
+      wickUpColor: "#22c55e",
+      wickDownColor: "#ef4444",
       lastValueVisible: true,
       priceLineVisible: true,
       priceLineColor: "#8be09e55",
