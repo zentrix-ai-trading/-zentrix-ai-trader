@@ -1645,7 +1645,7 @@ function overlayFollowup(prompt){
  aiOverlaySelection=structures?["liquidity","range","fvg","order_block","event","bos_line","sr_zone","trendline","inducement","premium_zone","discount_zone"]:[];
  overlayFilter=structures||/\ball\b/.test(p)?"all":sr?"sr":ob?(bear?"bearish_order_block":bull?"bullish_order_block":"order_block"):fvg?"fvg":liq?"liquidity":ind?"inducement":pd?"premium_discount":"events";
  drawChartOverlays();const shown={...lastOverlayStats};
- const matches=currentTimeframeDrawings().filter(d=>overlayFilter==="all"?true:overlayFilter==="sr"?(d.type==="sr_zone"||d.type==="trendline"):overlayFilter==="bearish_order_block"?d.type==="order_block"&&d.direction==="sell":overlayFilter==="bullish_order_block"?d.type==="order_block"&&d.direction==="buy":overlayFilter==="events"?(d.type==="event"||d.type==="bos_line"):overlayFilter==="premium_discount"?(d.type==="premium_zone"||d.type==="discount_zone"||d.type==="range"):d.type===overlayFilter);
+ const matches=currentTimeframeDrawings().filter(d=>overlayFilter==="all"?true:overlayFilter==="sr"?(d.type==="sr_zone"||d.type==="trendline"):overlayFilter==="bearish_order_block"?d.type==="order_block"&&d.direction==="sell":overlayFilter==="bullish_order_block"?d.type==="order_block"&&d.direction==="buy":overlayFilter==="events"?(d.type==="event"||d.type==="bos_line"):overlayFilter==="premium_discount"?(d.type==="premium_zone"||d.type==="discount_zone"||d.type==="range"):(overlayFilter==="liquidity"?(d.type==="liquidity"||d.type==="liquidity_zone"):d.type===overlayFilter));
  if(!why&&matches.length&&chartHasData){
   drawChartOverlays();
   animateAIDrawings(raw).catch(err=>console.warn("ZENTRIX chart drawing animation failed",err));
