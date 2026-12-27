@@ -115,10 +115,14 @@ export function validateClosedCandles(rawRows, timeframe = "1m", nowMs = Date.no
     }
 
     const rawVolume = isDbRow
-      ? (r.tick_volume ?? r.volume ?? r.raw_metadata?.volume)
-      : Array.isArray(r) ? r[5] : (r.volume ?? r.tick_volume ?? r.quote_volume ?? r.base_volume);
+      ? (r.volume ?? r.quote_volume ?? r.raw_metadata?.volume)
+      : Array.isArray(r) ? r[5] : (r.volume ?? r.quote_volume ?? r.base_volume);
+    const rawTickVolume = isDbRow
+      ? (r.tick_volume ?? r.raw_metadata?.tick_volume)
+      : Array.isArray(r) ? undefined : (r.tickVolume ?? r.tick_volume);
     const volume = rawVolume == null ? NaN : Number(rawVolume);
-    if (Number.isFinite(volume) && volume < 0) {
+    const tickVolume = rawTickVolume == null ? NaN : Number(rawTickVolume);
+    if ((Number.isFinite(volume) && volume < 0) || (Number.isFinite(tickVolume) && tickVolume < 0)) {
       rejected.push({ index: i, reason: "negative_volume" });
       continue;
     }
@@ -131,6 +135,7 @@ export function validateClosedCandles(rawRows, timeframe = "1m", nowMs = Date.no
       low: l,
       close: c,
       ...(Number.isFinite(volume) ? { volume } : {}),
+      ...(Number.isFinite(tickVolume) ? { tickVolume } : {}),
       closed: true,
       observedAt: isDbRow ? r.observed_at : new Date((time + step) * 1000).toISOString(),
     });
@@ -309,6 +314,9 @@ export function buildCompactAIContext(snapshot, extras = {}) {
   const recentVolume = recentWindow
     .filter((b) => Number.isFinite(b.volume) && b.volume >= 0)
     .map((b) => [b.time, b.volume]);
+  const recentTickActivity = recentWindow
+    .filter((b) => Number.isFinite(b.tickVolume) && b.tickVolume >= 0)
+    .map((b) => [b.time, b.tickVolume]);
   const volumeMetrics = tfFrame?.indicators?.volume_based_metrics ?? {
     available: false,
     reason: "No active timeframe volume metrics are attached to this compact context.",
@@ -350,6 +358,7 @@ export function buildCompactAIContext(snapshot, extras = {}) {
     cursor: extras.cursor || null,
     recent_closed_candles_ohlc: recentCandles,
     recent_closed_candles_volume: recentVolume,
+    recent_closed_candles_tick_activity: recentTickActivity,
     volume_context: volumeMetrics,
     structure_summary: tfFrame && tfFrame.status === "ok" ? {
       direction: tfFrame.direction,
