@@ -705,15 +705,19 @@ Deno.serve(async (req: Request) => {
       score += pd ? 5 : 0;
       const directionalTrigger = mss || sweep || (direction === "buy" ? s5.bullishBos : direction === "sell" ? s5.bearishBos : false);
       const contextualSupport = fvg || ob || pd;
-      mandatory = aligned && setupAligned && entryAligned && ltf && directionalTrigger && contextualSupport && noNews && sourceTrusted;
+      const allTimeframesFresh = Object.values(freshness).every(Boolean);
+      mandatory = aligned && setupAligned && entryAligned && ltf && directionalTrigger && contextualSupport && noNews && sourceTrusted && allTimeframesFresh;
       const structureGrade = score >= 75 ? "A" : score >= 55 ? "B" : score >= 35 ? "C" : "INVALID";
-      grade = sourceTrusted ? structureGrade : "INVALID";
-      decision = sourceTrusted && mandatory && (structureGrade === "A" || structureGrade === "B") ? "WATCH" : "NO_TRADE";
-      dataQuality = sourceTrusted ? "verified" : Object.values(freshness).every(Boolean) ? "unapproved" : "stale";
+      grade = sourceTrusted && allTimeframesFresh ? structureGrade : "INVALID";
+      decision = sourceTrusted && allTimeframesFresh && mandatory && (structureGrade === "A" || structureGrade === "B") ? "WATCH" : "NO_TRADE";
+      dataQuality = sourceTrusted && allTimeframesFresh ? "verified" : sourceTrusted ? "stale" : "unapproved";
 
       detail = {
         direction, market_bias: direction === "buy" ? "bullish" : direction === "sell" ? "bearish" : "neutral",
         score, grade, decision,
+        data_quality: dataQuality,
+        timeframe_freshness: freshness,
+        trade_qualification_blocked: !sourceTrusted || !allTimeframesFresh,
         methodology: "Adaptive multi-method evidence from validated OHLC: swing structure, momentum, trend, volatility and breakout references. Provider tick activity is disclosed as a proxy only; actual traded-volume and order-flow methods remain unavailable. ICT/SMC is one evidence family, not the universal methodology.",
         method_modules: [
           { family: "trend", status: "calculated", methods: ["EMA 20/50/200", "ADX 14"] },
