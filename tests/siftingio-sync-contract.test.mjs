@@ -48,3 +48,14 @@ test("live analysis consumes provider tick activity without misrepresenting it a
   assert.ok(analyzeSource.includes('provider_tick_volume_proxy'));
   assert.ok(analyzeSource.includes('Verified traded volume, bid/ask delta and order-book data are unavailable'));
 });
+
+
+test("live structural FVG/OB filters require displacement, ATR normalization and untouched zones", () => {
+  assert.ok(analyzeSource.includes('const candidateAtr = candidateRanges.length'));
+  assert.ok(analyzeSource.includes('gapSize >= candidateAtr * 0.15'));
+  assert.ok(analyzeSource.includes('middle.close > middle.open && displacement'));
+  assert.ok(analyzeSource.includes('middle.close < middle.open && displacement'));
+  assert.ok(analyzeSource.includes('!touched && !fullyFilled'));
+  assert.ok(analyzeSource.includes('breakBody >= atr14 * 0.9'));
+  assert.ok(analyzeSource.includes('if (!invalidated && !retested) orderBlock'));
+});
