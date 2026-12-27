@@ -98,8 +98,8 @@ async function throttleSiftingRequests() {
   lastSiftingRequestAt = Date.now();
 }
 async function fetchBars(key: string, symbol: string, spec: {path:string;providerSymbol:string;assetClass:string}, frame: Frame) {
-  const baseUrl = new URL(`https://api.sifting.io/v1/hist/${spec.path}/${encodeURIComponent(spec.providerSymbol)}/bars`);
-  baseUrl.searchParams.set("interval", frame.interval);
+  const url = new URL(`https://api.sifting.io/v1/hist/${spec.path}/${encodeURIComponent(spec.providerSymbol)}/bars`);
+  url.searchParams.set("interval", frame.interval);
   // Bound the requested window to recent chart history, then follow SiftingIO's
   // opaque cursor so a capped page can never masquerade as a complete response.
   // Pull enough context to repair multi-month chart gaps, not just a tiny recent page.
@@ -117,14 +117,14 @@ async function fetchBars(key: string, symbol: string, spec: {path:string;provide
   const minimumLookbackMs = spec.path === "stocks" ? 2 * 86_400_000 : descending ? 7 * 86_400_000 : 0;
   const lookbackMs = Math.max(frame.ms * frame.size * 2, minimumLookbackMs);
   const pageLimit = descending ? Math.min(frame.size, 2000) : spec.path === "stocks" ? 1000 : 2000;
-  baseUrl.searchParams.set("start", new Date(Date.now() - lookbackMs).toISOString());
-  baseUrl.searchParams.set("limit", String(pageLimit));
-  if (descending) baseUrl.searchParams.set("order", "desc");
+  url.searchParams.set("start", new Date(Date.now() - lookbackMs).toISOString());
+  url.searchParams.set("limit", String(pageLimit));
+  if (descending) url.searchParams.set("order", "desc");
   const collected: any[] = [];
   const seenCursors = new Set<string>();
   let cursor: string | null = null;
   for (let page = 0; page < 10; page++) {
-    const url = new URL(baseUrl);
+    const url = new URL(url);
     if (cursor) url.searchParams.set("cursor", cursor);
     let response: Response;
     for (let attempt = 0; attempt < 3; attempt++) {
