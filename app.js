@@ -1385,6 +1385,22 @@ async function loadFundamentals(symbol=selectedSymbol(),force=false){
   }
 }
 
+
+/* Premium animated market picker: native select remains the single source of truth. */
+(function initAnimatedMarketPicker(){
+ const native=$("symbol");if(!native||native.dataset.animatedPicker==="1")return;
+ native.dataset.animatedPicker="1";
+ const wrap=document.createElement("div");wrap.className="market-picker";
+ const trigger=document.createElement("button");trigger.type="button";trigger.className="market-picker-trigger";trigger.setAttribute("aria-haspopup","listbox");trigger.setAttribute("aria-expanded","false");
+ const caret=document.createElement("span");caret.className="market-picker-caret";caret.setAttribute("aria-hidden","true");
+ const menu=document.createElement("div");menu.className="market-picker-menu";menu.setAttribute("role","listbox");menu.setAttribute("aria-label","Choose market pair");
+ const sync=()=>{const opt=native.selectedOptions[0];trigger.innerHTML='<span class="market-picker-current"><small>ACTIVE MARKET</small><strong>'+esc(opt?.textContent||native.value)+'</strong></span>';trigger.append(caret);menu.querySelectorAll("[role=option]").forEach(b=>{const active=b.dataset.value===native.value;b.classList.toggle("selected",active);b.setAttribute("aria-selected",String(active));});};
+ [...native.options].forEach((opt,index)=>{const row=document.createElement("button");row.type="button";row.className="market-picker-option";row.setAttribute("role","option");row.dataset.value=opt.value;row.style.setProperty("--picker-index",index);row.innerHTML='<span class="market-picker-dot"></span><span class="market-picker-name">'+esc(opt.textContent)+'</span><span class="market-picker-check">✓</span>';row.addEventListener("click",()=>{native.value=opt.value;native.dispatchEvent(new Event("change",{bubbles:true}));sync();wrap.classList.remove("open");trigger.setAttribute("aria-expanded","false");});menu.append(row);});
+ trigger.addEventListener("click",()=>{const open=!wrap.classList.contains("open");wrap.classList.toggle("open",open);trigger.setAttribute("aria-expanded",String(open));if(open){menu.querySelector(".selected")?.scrollIntoView({block:"nearest"});}});
+ native.addEventListener("change",sync);
+ document.addEventListener("pointerdown",e=>{if(!wrap.contains(e.target)){wrap.classList.remove("open");trigger.setAttribute("aria-expanded","false");}});
+ native.classList.add("market-picker-native");native.insertAdjacentElement("afterend",wrap);wrap.append(trigger,menu);sync();
+})();
 $("symbol").addEventListener("change",()=>{closeLiveMarketStream(true);chartHasData=false;latestAnalysis=null;localMtfAnalysis=null;activeSnapshot=null;pinnedCursor=null;$("cursor-hud")?.classList.remove("is-pinned");$("cursor-ask-btn")?.classList.add("hidden");if($("cursor-pin-btn"))$("cursor-pin-btn").textContent="Pin cursor";loadUserDrawings();calculatePosition();subscribeMarketData();const symbol=selectedSymbol(),route=resolveProviderRoute(symbol);const initialLoad=loadChart();if(multiChart?.isActive())multiChart.setAllSymbols(symbol);connectLiveMarketStream();if(!(route?.browserDirectRest&&route.primaryProvider==="Binance"))void syncMarket(symbol,"symbol-change",activeTf);loadFundamentals(symbol);updateAIContextPill();scheduleChatSave();return initialLoad;});
 $("chart-refresh").addEventListener("click",()=>{liveStreamBlocked=false;connectLiveMarketStream();if(multiChart?.isActive())multiChart.refreshAll();syncMarket(selectedSymbol(),"manual",activeTf);});
 $("fundamentals-refresh")?.addEventListener("click",()=>loadFundamentals(selectedSymbol(),true));
