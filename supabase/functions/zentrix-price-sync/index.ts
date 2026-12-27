@@ -97,7 +97,7 @@ async function throttleSiftingRequests() {
   if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
   lastSiftingRequestAt = Date.now();
 }
-async function fetchBars(key: string, symbol: string, spec: {path:string;providerSymbol:string}, frame: Frame) {
+async function fetchBars(key: string, symbol: string, spec: {path:string;providerSymbol:string;assetClass:string}, frame: Frame) {
   const baseUrl = new URL(`https://api.sifting.io/v1/hist/${spec.path}/${encodeURIComponent(spec.providerSymbol)}/bars`);
   baseUrl.searchParams.set("interval", frame.interval);
   // Bound the requested window to recent chart history, then follow SiftingIO's
@@ -132,7 +132,8 @@ async function fetchBars(key: string, symbol: string, spec: {path:string;provide
       if (response.status !== 429 || attempt === 2) break;
       await new Promise(resolve => setTimeout(resolve, 2_500 * (attempt + 1)));
     }
-    const text = await response!.text();
+    if (!response) throw new Error("SiftingIO request did not produce a response.");
+    const text = await response.text();
     let payload: any;
     try { payload = JSON.parse(text); } catch { throw new Error("SiftingIO returned a non-JSON response (HTTP " + response.status + ")."); }
     if (!response.ok || !Array.isArray(payload?.data)) {
