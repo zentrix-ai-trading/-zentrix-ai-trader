@@ -1017,6 +1017,7 @@ async function loadChart(){
     if(reqGen!==chartLoadGeneration||symbol!==selectedSymbol()||tf!==activeTf)return;
     if(!binRes?.ok){
       const reason=binErr||binRes?.error||"no valid candles returned";
+      if(hadCachedSnapshot&&activeChartProvider==="Binance"){$("chart-meta").textContent=tfLabels[tf]+" · Binance · cached candles retained; refresh unavailable";$("feed-pill").textContent="BINANCE · CACHED";$("feed-pill").className="pill warn";$("feed-label").textContent="BINANCE UNAVAILABLE · CACHED HISTORY";$("feed-detail").textContent="The latest Binance request failed ("+reason+"). Previously validated Binance candles remain visible with their original timestamps; no live price is claimed.";return;}
       // Explicit SiftingIO aggregated USD fallback only after Binance fails.
       if(route?.fallbackProvider==="SiftingIO"){
         try{
@@ -1113,6 +1114,7 @@ async function loadChart(){
   $("chart-symbol").textContent=symbol;
   updateCandleClockProvider();
   const {bars:validBars,rejected,duplicatesRemoved}=validateClosedCandles(providerRows,tf);
+  if(!validBars.length&&hadCachedSnapshot){$("chart-meta").textContent=tfLabels[tf]+" · "+activeChartProvider+" · cached candles retained; no newer stored candles";$("feed-label").textContent="CACHED DATA · PROVIDER REFRESH PENDING";$("feed-detail").textContent="No newer stored candles were returned. The previously validated chart remains visible with its original timestamps; it is not being described as live.";restoreLiveStreamStatus();return;}
   activeSnapshot=buildMarketDataSnapshot({
     symbol,
     timeframe:tf,
@@ -1127,7 +1129,6 @@ async function loadChart(){
   });
   rememberChartSnapshot(symbol,tf,"SiftingIO",activeSnapshot);
   if(!activeSnapshot.barCount){
-    if(hadCachedSnapshot){$("chart-meta").textContent=tfLabels[tf]+" · "+activeChartProvider+" · cached candles retained; no newer stored candles";$("feed-label").textContent="CACHED DATA · PROVIDER REFRESH PENDING";$("feed-detail").textContent="No newer stored candles were returned. The previously validated chart remains visible with its original timestamps; it is not being described as live.";restoreLiveStreamStatus();return;}
     candleSeries.setData([]);barTimes=[];currentBars=[];localMtfAnalysis=null;updateMtfMatrixUI(null);
     const line=$("candle-clock-line");if(line)line.style.display="none";$("candle-clock-price").textContent="—";
     drawChartOverlays();chartHasData=false;liveChartContext=symbol+"|"+tf;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";
