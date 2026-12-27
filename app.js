@@ -1272,11 +1272,12 @@ async function loadFeedStatus(){
   drawChartOverlays();
 }
 
+const SIFTINGIO_FUNDAMENTALS_SYMBOLS=new Set(["AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","AMD"]);
 async function loadFundamentals(symbol=selectedSymbol(),force=false){
   const panel=$("fundamentals-panel");
   if(!panel)return;
   const route=resolveProviderRoute(symbol);
-  if(route?.assetClass!=="stocks"){panel.classList.add("hidden");return;}
+  if(route?.assetClass!=="stocks"||!SIFTINGIO_FUNDAMENTALS_SYMBOLS.has(symbol)){panel.classList.add("hidden");return;}
   panel.classList.remove("hidden");
   const status=$("fundamentals-status"),content=$("fundamentals-content");
   status.textContent="LOADING";status.className="pill warn";
