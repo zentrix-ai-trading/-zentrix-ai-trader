@@ -204,19 +204,22 @@ function updateMtfMatrixUI(analysis){
  wrap.querySelectorAll("button[data-mtf]").forEach(btn=>{
   const tf=btn.dataset.mtf,f=frames[tf];
   btn.classList.toggle("is-active",tf===activeTf);
-  btn.classList.remove("bull","bear","muted","stale");
+  btn.classList.remove("bull","bear","muted","stale","range-bound");
   const span=btn.querySelector("span");
   if(!f||f.status!=="ok"){btn.classList.add("muted");if(span)span.textContent="—";return;}
+  const isRange=f.marketCondition?.condition==="range_bound";
+  if(isRange)btn.classList.add("range-bound");
   if(f.direction==="buy"){btn.classList.add("bull");if(span)span.textContent="▲ Bull";}
   else if(f.direction==="sell"){btn.classList.add("bear");if(span)span.textContent="▼ Bear";}
-  else{btn.classList.add("muted");if(span)span.textContent="• Mix";}
+  else{btn.classList.add(isRange?"range-bound":"muted");if(span)span.textContent=isRange?"• Range":"• Mix";}
   if(f.isStale)btn.classList.add("stale");
  });
  const cond=$("chart-condition-badge");
  const activeFrame=frames[activeTf];
  if(cond&&activeFrame?.marketCondition?.label){
-  cond.classList.remove("hidden","good","warn","bad","muted");
+  cond.classList.remove("hidden","good","warn","bad","muted","range-bound");
   const c=activeFrame.marketCondition.condition;
+  if(c==="range_bound")cond.classList.add("range-bound");
   cond.classList.add(c==="trending_bullish"?"good":c==="trending_bearish"?"bad":c==="range_bound"?(activeFrame.direction==="sell"?"bad":activeFrame.direction==="buy"?"good":"warn"):c==="consolidating"?"warn":"muted");
   cond.textContent=activeFrame.marketCondition.label.toUpperCase();
  }else if(cond){cond.classList.add("hidden");}
