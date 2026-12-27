@@ -480,7 +480,8 @@ function closeLiveMarketStream(manual=false){
 function scheduleLiveReconnect(symbol,generation){
   if(!currentSession||liveStreamBlocked||generation!==liveStreamGeneration||symbol!==selectedSymbol())return;
   if(liveReconnectTimer)clearTimeout(liveReconnectTimer);
-  const delay=Math.min(15000,1000*Math.pow(2,Math.min(liveReconnectAttempt++,4)));
+  // Fast bounded reconnect: never impose a multi-minute client-side pause on live ticks.
+  const delay=Math.min(2000,250*Math.pow(2,Math.min(liveReconnectAttempt++,3)));
   liveReconnectTimer=setTimeout(()=>connectLiveMarketStream(),delay);
 }
 async function connectLiveMarketStream(){
