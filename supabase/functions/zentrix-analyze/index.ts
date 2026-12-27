@@ -669,7 +669,7 @@ Deno.serve(async (req: Request) => {
     let detail: Record<string, unknown> = {};
     const checks: Array<{ check_key: string; label: string; result: string; evidence: string }> = [];
 
-    if (enough && Object.values(freshness).every(Boolean) && validQuality && sourceFresh) {
+    if (enough && validQuality && sourceRecord) {
       const s1 = structure(m1, "1m"), s5 = structure(m5, "5m"), s15 = structure(m15, "15m"),
         s30 = structure(m30, "30m"), sh1 = structure(h1, "1h"), sh4 = structure(h4, "4h"),
         sd1 = structure(d1, "1d");
@@ -709,7 +709,7 @@ Deno.serve(async (req: Request) => {
       const structureGrade = score >= 75 ? "A" : score >= 55 ? "B" : score >= 35 ? "C" : "INVALID";
       grade = sourceTrusted ? structureGrade : "INVALID";
       decision = sourceTrusted && mandatory && (structureGrade === "A" || structureGrade === "B") ? "WATCH" : "NO_TRADE";
-      dataQuality = sourceTrusted ? "verified" : "partial";
+      dataQuality = sourceTrusted ? "verified" : Object.values(freshness).every(Boolean) ? "unapproved" : "stale";
 
       detail = {
         direction, market_bias: direction === "buy" ? "bullish" : direction === "sell" ? "bearish" : "neutral",
@@ -760,7 +760,7 @@ Deno.serve(async (req: Request) => {
       };
 
       checks.push(
-        { check_key: "data_freshness", label: "Fresh closed candles across all seven timeframes", result: "pass", evidence: "All required timeframes passed freshness checks." },
+        { check_key: "data_freshness", label: "Fresh closed candles across all seven timeframes", result: Object.values(freshness).every(Boolean) ? "pass" : "fail", evidence: "Per-timeframe freshness: " + JSON.stringify(freshness) + ". Historical structure is still calculated when candles are stale, but stale data cannot qualify a trade." },
         { check_key: "data_quality", label: "Structurally valid non-delayed candles", result: "pass", evidence: "OHLC values are valid and provider marks them non-delayed." },
         { check_key: "provider_terms", label: "Provider usage terms verified for this app", result: sourceTrusted ? "pass" : "fail", evidence: sourceTrusted ? "Provider terms are approved for the current app distribution." : "Fresh reference data is available, but provider terms are not approved for external app display. No trade candidate is allowed." },
         { check_key: "htf_alignment", label: "1H directional bias and 4H context", result: aligned ? "pass" : "fail", evidence: `1h bias=${direction}; 4h context=${sh4.direction}; 1d context=${sd1.direction}; daily conflict=${dailyConflict}.` },
@@ -855,6 +855,8 @@ Deno.serve(async (req: Request) => {
         "DECISION — " + decisionLabel,
         "MARKET BIAS — " + (direction === "buy" ? "Bullish" : direction === "sell" ? "Bearish" : "Neutral / mixed") + " from the 1H directional timeframe, with 4H/1D context. Directional context is not an entry signal.",
         "DATA QUALITY — " + dataQuality + ".",
+        "DATA FRESHNESS — " + Object.entries(freshness).map(([tf,fresh]) => tf + "=" + (fresh ? "fresh" : "stale or unavailable")).join(", ") + ".",
+        ...(dataQuality === "stale" || dataQuality === "unapproved" ? ["SAFETY — This is historical/reference context only. No current trade qualification is allowed until every required timeframe is fresh and provider terms are approved."] : []),
         "MARKET STRUCTURE — The market read is reported independently from the entry filter. A missing entry trigger does not mean there is no trend or no useful structure.",
         "MULTI-TIMEFRAME READ"
       ];
