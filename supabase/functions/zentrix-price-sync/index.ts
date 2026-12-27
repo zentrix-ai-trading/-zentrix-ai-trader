@@ -334,11 +334,6 @@ Deno.serve(async (req: Request) => {
       note:Object.keys(failures).length
         ?"Partial refresh only. Failed timeframes remain stale and cannot qualify a trade."
         :"SiftingIO OHLCV reference bars. FX/commodity prices are aggregated reference data, not executable broker quotes."});
-    await admin.from("data_sources").update({
-      status:"connected",last_success_at:new Date().toISOString(),last_error_at:null,last_error_summary:null
-    }).eq("id",source.id);
-    return reply({ok:true,provider:"SiftingIO",symbol,asset_class:spec.assetClass,timeframes:selected,closed_candles_stored:output,
-      note:"SiftingIO OHLCV reference bars. FX/commodity prices are aggregated reference data, not executable broker quotes."});
   } catch(error) {
     const detail=String(error instanceof Error?error.message:error).slice(0,300);
     console.error("ZENTRIX SiftingIO price sync failed",detail);
