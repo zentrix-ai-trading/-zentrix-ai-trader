@@ -97,9 +97,9 @@ async function throttleSiftingRequests() {
   if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
   lastSiftingRequestAt = Date.now();
 }
-async function fetchBars(key: string, symbol: string, spec: {path:string;providerSymbol:string}, frame: Frame) {
-  const baseUrl = new URL(`https://api.sifting.io/v1/hist/${spec.path}/${encodeURIComponent(spec.providerSymbol)}/bars`);
-  baseUrl.searchParams.set("interval", frame.interval);
+async function fetchBars(key: string, symbol: string, spec: {path:string;providerSymbol:string;assetClass:string}, frame: Frame) {
+  const url = new URL(`https://api.sifting.io/v1/hist/${spec.path}/${encodeURIComponent(spec.providerSymbol)}/bars`);
+  url.searchParams.set("interval", frame.interval);
   // Bound the requested window to recent chart history, then follow SiftingIO's
   // opaque cursor so a capped page can never masquerade as a complete response.
   // Pull enough context to repair multi-month chart gaps, not just a tiny recent page.
@@ -113,26 +113,31 @@ async function fetchBars(key: string, symbol: string, spec: {path:string;provide
     "4h": 365 * 86_400_000,
     "1d": 730 * 86_400_000,
   };
-  const lookbackMs = lookbackByTimeframe[frame.timeframe] ?? 14 * 86_400_000;
-  baseUrl.searchParams.set("start", new Date(Date.now() - lookbackMs).toISOString());
-  baseUrl.searchParams.set("limit", String(spec.path === "stocks" ? 1000 : 2000));
+  const descending = spec.path === "forex" || spec.path === "commodities";
+  const minimumLookbackMs = spec.path === "stocks" ? 2 * 86_400_000 : descending ? 7 * 86_400_000 : 0;
+  const lookbackMs = Math.max(frame.ms * frame.size * 2, minimumLookbackMs);
+  const pageLimit = descending ? Math.min(frame.size, 2000) : spec.path === "stocks" ? 1000 : 2000;
+  url.searchParams.set("start", new Date(Date.now() - lookbackMs).toISOString());
+  url.searchParams.set("limit", String(pageLimit));
+  if (descending) url.searchParams.set("order", "desc");
   const collected: any[] = [];
   const seenCursors = new Set<string>();
   let cursor: string | null = null;
   for (let page = 0; page < 10; page++) {
-    const url = new URL(baseUrl);
-    if (cursor) url.searchParams.set("cursor", cursor);
-    let response: Response | null = null;
+    const pageUrl = new URL(url);
+    if (cursor) pageUrl.searchParams.set("cursor", cursor);
+    let response: Response | undefined;
     for (let attempt = 0; attempt < 3; attempt++) {
       await throttleSiftingRequests();
-      response = await fetch(url, {
+      response = await fetch(pageUrl, {
         headers: { "X-API-Key": key, "Accept": "application/json", "Accept-Encoding": "gzip" },
         signal: AbortSignal.timeout(15_000),
       });
       if (response.status !== 429 || attempt === 2) break;
       await new Promise(resolve => setTimeout(resolve, 2_500 * (attempt + 1)));
     }
-    const text = await response!.text();
+    if (!response) throw new Error("SiftingIO request did not produce a response.");
+    const text = await response.text();
     let payload: any;
     try { payload = JSON.parse(text); } catch { throw new Error("SiftingIO returned a non-JSON response (HTTP " + response.status + ")."); }
     if (!response.ok || !Array.isArray(payload?.data)) {

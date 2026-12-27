@@ -80,6 +80,18 @@ export function resolveTimeX(time, timeScale, barTimes, plotWidth, stepSeconds =
   return null;
 }
 
+/**
+ * Return directional Fibonacci retracement prices from the two user anchors.
+ * Low→high retraces down from the high; high→low retraces up from the low.
+ */
+export function calculateFibonacciRetracementLevels(startPrice, endPrice, levels = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]) {
+  const start = Number(startPrice), end = Number(endPrice);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start === end) return [];
+  const low = Math.min(start, end), high = Math.max(start, end), range = high - low;
+  const rising = end > start;
+  return levels.map((level) => ({ level: Number(level), price: rising ? high - range * Number(level) : low + range * Number(level) }));
+}
+
 function fmtCompactPrice(price) {
   const n = Number(price);
   if (!Number.isFinite(n)) return "";
@@ -517,10 +529,7 @@ export function renderOverlays({
       ctx.fillRect(x1 - 3, y1 - 3, 6, 6);
       ctx.fillRect(x2 - 3, y2 - 3, 6, 6);
     } else if (d.type === "fib" && x2 != null && y2 != null) {
-      const lo = Math.min(p1.price, p2.price);
-      const hi = Math.max(p1.price, p2.price);
-      for (const lv of [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]) {
-        const price = lo + (hi - lo) * lv;
+      for (const { level: lv, price } of calculateFibonacciRetracementLevels(p1.price, p2.price)) {
         const y = series.priceToCoordinate(price);
         if (y == null) continue;
         ctx.strokeStyle = lv === 0.618 || lv === 0.786 ? "#b8f58a" : col;
@@ -558,6 +567,13 @@ export function renderOverlays({
           drawTag(ctx, `${isLong ? "LONG" : "SHORT"} 1:${ratio} · E ${fmtCompactPrice(entry)}`, left + 4, y1 - 3, directionColor, pw, height);
           drawTag(ctx, `TP ${fmtCompactPrice(target)}`, left + 4, yTP + (isLong ? 14 : -3), directionColor, pw, height);
           drawTag(ctx, `SL ${fmtCompactPrice(stop)}`, left + 4, y2 + (isLong ? -3 : 14), "#ef8787", pw, height);
+          if(d.id===selectedUserDrawingId){
+            const handleX=left+ww/2;
+            ctx.fillStyle="#f4f7f4";ctx.strokeStyle=directionColor;ctx.lineWidth=2;
+            ctx.beginPath();ctx.arc(handleX,yTP,5.5,0,Math.PI*2);ctx.fill();ctx.stroke();
+            ctx.beginPath();ctx.arc(x1,y1,5,0,Math.PI*2);ctx.fill();ctx.stroke();
+            ctx.beginPath();ctx.arc(x2,y2,5,0,Math.PI*2);ctx.fill();ctx.stroke();
+          }
         } else {
           drawTag(ctx, isLong ? "SL must be below Entry" : "SL must be above Entry", left + 4, y1 - 3, "#ef8787", pw, height);
         }
