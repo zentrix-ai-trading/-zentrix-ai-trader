@@ -19,6 +19,15 @@ test("SiftingIO timeframe refresh is isolated and partial failures stay degraded
   assert.ok(!syncSource.includes('status:"connected",last_success_at:new Date().toISOString(),last_error_at:null,last_error_summary:null\n      }).eq("id",source.id);\n    return reply({ok:true,provider:"SiftingIO",symbol,asset_class:spec.assetClass'));
 });
 
+test("scheduled full refresh preserves partial successes when markets are closed", () => {
+  assert.ok(syncSource.includes('const errors: Record<string,Record<string,string>> = {};'));
+  assert.ok(syncSource.includes('No completed candles returned (market may be closed or provider data unavailable).'));
+  assert.ok(syncSource.includes('if(totalStored===0) return reply({ok:false'));
+  assert.ok(syncSource.includes('if(totalStored>0) statusUpdate.last_success_at=new Date().toISOString();'));
+  assert.ok(syncSource.includes('Partial scheduled refresh. Failed timeframes remain stale; cached history was preserved and cannot qualify a trade.'));
+  assert.ok(!syncSource.includes('No completed "+tf+" candles for "+market+" in scheduled full refresh.'));
+});
+
 test("stale historical OHLC can be analyzed but cannot qualify a trade", () => {
   assert.ok(analyzeSource.includes("if (enough && validQuality && sourceRecord) {"));
   assert.ok(analyzeSource.includes("const allTimeframesFresh = Object.values(freshness).every(Boolean);"));
