@@ -29,3 +29,17 @@ This matrix distinguishes automated checks from work that still requires a real 
 - Walk-forward windows are chronological data partitions. Strategy fitting and parameter selection must be done independently inside each training window.
 - Do not interpret uncalibrated evidence scores as probabilities.
 - Do not merge or deploy until the manual matrix is completed and explicitly reviewed.
+
+
+## Analysis integrity hardening — 2026-12-27
+
+Merged into `main` after the frontend regression suite and Supabase Edge Function type-check passed.
+
+- Future-dated closed candles are quarantined; future-dated ticks outside the allowed clock-skew tolerance are not treated as live.
+- Explicitly unclosed rows are excluded from closed history. A forming candle is accepted only when it belongs to the current timeframe bucket.
+- Provider tick-volume is retained as a separate activity proxy. It is not promoted to traded volume, VWAP, OBV, CVD, or order-flow evidence.
+- Live FVG candidates require a minimum 0.15 ATR gap, a directional middle-candle body of at least 1.1 ATR, and no subsequent mitigation. The ATR baseline excludes the impulse and third candle.
+- Live order-block candidates require a confirmed close-through structure break, directional displacement of at least 0.9 ATR, and no later invalidation or retest.
+- The adversarial decision review ignores stale 1H/4H and stale active-timeframe context when selecting primary evidence.
+
+These are deterministic data-integrity and candidate-quality safeguards. They do not establish predictive accuracy, a universal strategy edge, or a calibrated probability of TP/SL. Browser/feed verification and historical walk-forward calibration remain separate release requirements.
