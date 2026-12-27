@@ -12,7 +12,7 @@ import {
   DEFAULT_ENABLED_LAYERS,
   renderOverlays,
   snapTimestampToBar,
-} from "./drawing-engine.js?v=direction-colours-20261227f";
+} from "./drawing-engine.js?v=clean-overlay-20261227";
 import {
   SETUP_STATUS_META,
   createSetupRecord,
