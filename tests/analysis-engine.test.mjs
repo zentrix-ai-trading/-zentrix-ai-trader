@@ -240,3 +240,13 @@ test("future-dated candles remain quarantined even when test freshness bypass is
   assert.equal(result.isStale, true);
   assert.ok(result.warnings.some((warning) => /future/i.test(warning)));
 });
+
+
+test("OHLC normalization preserves tick activity separately from traded volume", () => {
+  const bars = normalizeBars([
+    { time: 1_700_000_000, open: 100, high: 103, low: 99, close: 102, tick_volume: 55 },
+  ]);
+  assert.equal(bars[0].tickVolume, 55);
+  assert.equal(bars[0].volume, undefined);
+  assert.equal(computeIndicators(bars).volume_based_metrics.available, false);
+});
