@@ -164,10 +164,17 @@ export function buildMarketDataSnapshot({
 }) {
   const step = TIMEFRAME_SECONDS[timeframe] ?? 60;
   const maxAgeMs = TIMEFRAME_MAX_AGE_MS[timeframe] ?? 180_000;
-  const cleanClosed = normalizeBars(closedCandles).map((b) => ({ ...b, closed: true }));
+  const unclosedRows = Array.isArray(closedCandles)
+    ? closedCandles.filter((row) => row && !Array.isArray(row) && typeof row === "object" && (row.closed === false || row.isClosed === false)).length
+    : 0;
+  const closedOnlyInput = Array.isArray(closedCandles)
+    ? closedCandles.filter((row) => !(row && !Array.isArray(row) && typeof row === "object" && (row.closed === false || row.isClosed === false)))
+    : [];
+  const cleanClosed = normalizeBars(closedOnlyInput).map((b) => ({ ...b, closed: true }));
   const lastClosed = cleanClosed.at(-1) ?? null;
 
-  // Validate forming candle strictly (never allowed to corrupt closed history)
+  // A forming candle must belong to the current timeframe bucket, not merely
+  // have a timestamp later than the last closed candle.
   let cleanForming = null;
   if (formingCandle && typeof formingCandle === "object") {
     const t = Number(formingCandle.time);
@@ -175,11 +182,15 @@ export function buildMarketDataSnapshot({
     const h = Number(formingCandle.high);
     const l = Number(formingCandle.low);
     const c = Number(formingCandle.close);
+    const formingTimeSeconds = t > 1e12 ? t / 1000 : t;
+    const nowSeconds = Number(nowMs) / 1000;
+    const belongsToCurrentBucket = Number.isFinite(nowSeconds) &&
+      formingTimeSeconds <= nowSeconds + 5 && nowSeconds < formingTimeSeconds + step + 5;
     if (
       [t, o, h, l, c].every(Number.isFinite) &&
       o > 0 && h >= Math.max(o, c, l) && l <= Math.min(o, c, h) &&
-      (t > 1e12 ? t / 1000 : t) <= nowMs / 1000 + 5 &&
-      (!lastClosed || (t > 1e12 ? t / 1000 : t) >= lastClosed.time)
+      belongsToCurrentBucket &&
+      (!lastClosed || formingTimeSeconds >= lastClosed.time)
     ) {
       cleanForming = {
         time: t > 1e12 ? Math.floor(t / 1000) : t,
@@ -258,7 +269,7 @@ export function buildMarketDataSnapshot({
     fetchedAt: new Date(fetchedAtMs).toISOString(),
     validation: {
       accepted: cleanClosed.length,
-      rejected: rejectedCount + (futureClosedCandle ? 1 : 0),
+      rejected: rejectedCount + unclosedRows + (futureClosedCandle ? 1 : 0),
       future_timestamp_detected: futureClosedCandle,
       duplicatesRemoved,
     },
