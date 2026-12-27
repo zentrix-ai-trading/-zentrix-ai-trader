@@ -369,7 +369,7 @@ function structure(bars: Bar[], timeframe: string): StructureResult {
     const current = bars[i], previous = bars[i - 1];
     recentTrueRanges.push(Math.max(current.high - current.low, Math.abs(current.high - previous.close), Math.abs(current.low - previous.close)));
   }
-  const atr14 = recentTrueRanges.length ? recentTrueRanges.reduce((sum, value) => sum + value, 0) / recentTrueRanges.length : null;
+  const atr14 = recentTrueRanges.length >= 14 ? recentTrueRanges.reduce((sum, value) => sum + value, 0) / recentTrueRanges.length : null;
   const aboveHigh = Number.isFinite(prevHigh) && last.close > prevHigh;
   const belowLow = Number.isFinite(prevLow) && last.close < prevLow;
   const breakUp = aboveHigh && previousClose <= prevHigh;
@@ -389,7 +389,7 @@ function structure(bars: Bar[], timeframe: string): StructureResult {
       const current = bars[j], previous = bars[j - 1];
       candidateRanges.push(Math.max(current.high - current.low, Math.abs(current.high - previous.close), Math.abs(current.low - previous.close)));
     }
-    const candidateAtr = candidateRanges.length ? candidateRanges.reduce((sum, value) => sum + value, 0) / candidateRanges.length : null;
+    const candidateAtr = candidateRanges.length >= 14 ? candidateRanges.reduce((sum, value) => sum + value, 0) / candidateRanges.length : null;
     if (!candidateAtr || candidateAtr <= 0) continue;
     const displacement = Math.abs(middle.close - middle.open) >= candidateAtr * 1.1;
     if (a.high < third.low && middle.close > middle.open && displacement) {
