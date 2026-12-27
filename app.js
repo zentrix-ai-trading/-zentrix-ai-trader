@@ -999,12 +999,15 @@ function runLocalAnalysisForActiveChart(announce=false){
 async function loadChart(){
   if(!currentSession)return;
   const reqGen=++chartLoadGeneration;
+  const chartSwitchStartedAt=performance.now();
   const symbol=selectedSymbol(),tf=activeTf;
   const route=resolveProviderRoute(symbol);
+  const logChartSwitchStage=(stage,detail={})=>{const elapsed=Math.round(performance.now()-chartSwitchStartedAt);console.debug("[ZENTRIX chart-switch]",{symbol,timeframe:tf,stage,elapsedMs:elapsed,...detail});if(stage==="rendered")$("chart-meta").dataset.switchRenderMs=String(elapsed);};
   liveChartContext=null;
   if(!chart)initChart();
   if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
   const hadCachedSnapshot=renderCachedChartSnapshot(symbol,tf,route);
+  if(hadCachedSnapshot)logChartSwitchStage("cache-rendered",{cacheHit:true,provider:route?.primaryProvider});
   if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
     activeChartProvider="Binance";
     $("chart-symbol").textContent=symbol+" · "+route.providerSymbols.binance;
@@ -1097,6 +1100,7 @@ async function loadChart(){
     evaluateTrackedSetups(symbol,activeSnapshot.lastClosedCandle,activeSnapshot.isFresh);
     updateAIContextPill();
     connectLiveMarketStream();
+    logChartSwitchStage("rendered",{cacheHit:hadCachedSnapshot,provider:"Binance",bars:activeSnapshot.barCount});
     return;
   }
   $("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[tf]+" · "+"SiftingIO history + live ticks";
