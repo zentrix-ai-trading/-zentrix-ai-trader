@@ -1112,3 +1112,24 @@ body{--z-spot-x:50%;--z-spot-y:22%}body::before{will-change:transform,opacity;an
 #chart-condition-badge.range-bound.warn{color:#fbbf24!important;text-shadow:0 0 8px rgba(251,191,36,.48)!important}
 #chart-condition-badge.range-bound.bad{color:#f87171!important;text-shadow:0 0 8px rgba(248,113,113,.48)!important}
 #chart-condition-badge.range-bound.good{color:#4ade80!important;text-shadow:0 0 8px rgba(74,222,128,.48)!important}
+
+
+/* BEARISH STRUCTURE TEXT — every nested label/value in a bearish timeframe
+   cell must read red, not only the primary bold and span elements. */
+.mtf-cell.bear,
+.mtf-cell.bear *,
+.mtf-cell.bear.is-active,
+.mtf-cell.bear.is-active * {
+  color:#f87171!important;
+  -webkit-text-fill-color:#f87171!important;
+  text-shadow:0 0 7px rgba(248,113,113,.32)!important;
+}
+.mtf-cell.bear::before {
+  background:linear-gradient(115deg,transparent 15%,rgba(248,113,113,.24) 48%,transparent 78%)!important;
+}
+#chart-condition-badge.bad,
+#chart-condition-badge.bad * {
+  color:#f87171!important;
+  -webkit-text-fill-color:#f87171!important;
+  text-shadow:0 0 8px rgba(248,113,113,.48)!important;
+}
