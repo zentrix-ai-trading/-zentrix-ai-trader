@@ -181,12 +181,12 @@ export function renderOverlays({
 
   const colOf = (d) => {
     if (d.status === "invalidated") return "#6e7a72";
-    if (d.type === "liquidity" && d.direction === "sell") return "#f09090";
-    if (d.type === "liquidity" && d.direction === "buy") return "#7be098";
+    if (d.type === "liquidity" && d.direction === "sell") return "#ef4444";
+    if (d.type === "liquidity" && d.direction === "buy") return "#22c55e";
     if (d.type === "inducement") return "#e8c479";
-    if (d.type === "sr_zone") return d.direction === "buy" ? "#71d496" : "#e5927c";
-    if (d.direction === "buy") return "#8be39c";
-    if (d.direction === "sell") return "#ef8787";
+    if (d.type === "sr_zone") return d.direction === "buy" ? "#22c55e" : "#ef4444";
+    if (d.direction === "buy") return "#22c55e";
+    if (d.direction === "sell") return "#ef4444";
     return "#9cb0a3";
   };
 
@@ -383,10 +383,12 @@ export function renderOverlays({
         const right = Math.min(pw - 4, rawX2 != null ? Math.max(left + 64, rawX2) : Math.min(pw - 4, left + 130));
         const ww = Math.max(24, (right - left) * prog);
         const rrLabel = Number.isFinite(Number(d.rr)) ? Number(d.rr) : (Math.abs(tp - entry) / Math.max(1e-9, Math.abs(entry - sl))).toFixed(2);
-        // Reward zone (luxury green)
-        ctx.fillStyle = "#5ee08a24";
+        // Colour the complete trade projection by its direction: long = green, short = red.
+        const directionColor = isLong ? "#22c55e" : "#ef4444";
+        const directionFill = isLong ? "#22c55e24" : "#ef444424";
+        ctx.fillStyle = directionFill;
         ctx.fillRect(left, Math.min(yEntry, yTP), ww, Math.max(2, Math.abs(yTP - yEntry)));
-        ctx.strokeStyle = "#6ee89a";
+        ctx.strokeStyle = directionColor;
         ctx.lineWidth = isHovered ? 2.0 : 1.15;
         ctx.strokeRect(left, Math.min(yEntry, yTP), ww, Math.max(2, Math.abs(yTP - yEntry)));
         // Risk zone (muted crimson)
@@ -395,7 +397,7 @@ export function renderOverlays({
         ctx.strokeStyle = "#ef7777";
         ctx.strokeRect(left, Math.min(yEntry, ySL), ww, Math.max(2, Math.abs(ySL - yEntry)));
         // Distinct Entry / SL / TP lines extending cleanly across box
-        ctx.strokeStyle = "#effbf2";
+        ctx.strokeStyle = directionColor;
         ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.moveTo(left, yEntry); ctx.lineTo(left + ww, yEntry); ctx.stroke();
         ctx.strokeStyle = "#7be098";
@@ -404,8 +406,8 @@ export function renderOverlays({
         ctx.strokeStyle = "#ef8787";
         ctx.beginPath(); ctx.moveTo(left, ySL); ctx.lineTo(left + ww, ySL); ctx.stroke();
         if (prog >= 0.7) {
-          const box = drawTag(ctx, `${isLong ? "LONG" : "SHORT"} 1:${rrLabel} · E ${fmtCompactPrice(entry)}`, left + 4, yEntry - 3, "#e8f9ec", pw, height);
-          drawTag(ctx, `TP ${fmtCompactPrice(tp)}`, left + 4, yTP + (isLong ? 14 : -3), "#7be098", pw, height);
+          const box = drawTag(ctx, `${isLong ? "LONG" : "SHORT"} 1:${rrLabel} · E ${fmtCompactPrice(entry)}`, left + 4, yEntry - 3, directionColor, pw, height);
+          drawTag(ctx, `TP ${fmtCompactPrice(tp)}`, left + 4, yTP + (isLong ? 14 : -3), directionColor, pw, height);
           drawTag(ctx, `SL ${fmtCompactPrice(sl)}`, left + 4, ySL + (isLong ? -3 : 14), "#ef8787", pw, height);
           hitBoxes.push({ id: d.id, drawing: d, ...box });
         }
@@ -540,19 +542,21 @@ export function renderOverlays({
         const left = Math.min(x1, x2);
         const ww = Math.max(48, Math.abs(x2 - x1));
         if (yTP != null && risk > 0 && target > 0) {
-          ctx.fillStyle = "#5ee08a24";
+          const directionColor = isLong ? "#22c55e" : "#ef4444";
+          const directionFill = isLong ? "#22c55e24" : "#ef444424";
+          ctx.fillStyle = directionFill;
           ctx.fillRect(left, Math.min(y1, yTP), ww, Math.max(2, Math.abs(yTP - y1)));
-          ctx.strokeStyle = "#6ee89a";
+          ctx.strokeStyle = directionColor;
           ctx.strokeRect(left, Math.min(y1, yTP), ww, Math.max(2, Math.abs(yTP - y1)));
           ctx.fillStyle = "#ef777724";
           ctx.fillRect(left, Math.min(y1, y2), ww, Math.max(2, Math.abs(y2 - y1)));
           ctx.strokeStyle = "#ef7777";
           ctx.strokeRect(left, Math.min(y1, y2), ww, Math.max(2, Math.abs(y2 - y1)));
-          ctx.strokeStyle = "#effbf2";
+          ctx.strokeStyle = directionColor;
           ctx.lineWidth = 1.5;
           ctx.beginPath(); ctx.moveTo(left, y1); ctx.lineTo(left + ww, y1); ctx.stroke();
-          drawTag(ctx, `${isLong ? "LONG" : "SHORT"} 1:${ratio} · E ${fmtCompactPrice(entry)}`, left + 4, y1 - 3, "#e8f9ec", pw, height);
-          drawTag(ctx, `TP ${fmtCompactPrice(target)}`, left + 4, yTP + (isLong ? 14 : -3), "#7be098", pw, height);
+          drawTag(ctx, `${isLong ? "LONG" : "SHORT"} 1:${ratio} · E ${fmtCompactPrice(entry)}`, left + 4, y1 - 3, directionColor, pw, height);
+          drawTag(ctx, `TP ${fmtCompactPrice(target)}`, left + 4, yTP + (isLong ? 14 : -3), directionColor, pw, height);
           drawTag(ctx, `SL ${fmtCompactPrice(stop)}`, left + 4, y2 + (isLong ? -3 : 14), "#ef8787", pw, height);
         } else {
           drawTag(ctx, isLong ? "SL must be below Entry" : "SL must be above Entry", left + 4, y1 - 3, "#ef8787", pw, height);
