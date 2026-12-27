@@ -97,7 +97,14 @@ export function normalizeBars(input) {
     if (time > 1e12) time = Math.floor(time / 1000);
     if (open <= 0 || high <= 0 || low <= 0 || close <= 0) continue;
     if (high < Math.max(open, close, low) || low > Math.min(open, close, high)) continue;
-    parsed.push({ time, open, high, low, close, ...(Number.isFinite(volume) && volume >= 0 ? { volume } : {}) });
+    const tickVolume = !Array.isArray(row) && row && typeof row === "object"
+      ? Number(row.tickVolume ?? row.tick_volume)
+      : NaN;
+    parsed.push({
+      time, open, high, low, close,
+      ...(Number.isFinite(volume) && volume >= 0 ? { volume } : {}),
+      ...(Number.isFinite(tickVolume) && tickVolume >= 0 ? { tickVolume } : {}),
+    });
   }
   parsed.sort((a, b) => a.time - b.time);
   const deduped = [];
