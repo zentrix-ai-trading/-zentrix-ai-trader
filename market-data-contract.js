@@ -61,7 +61,7 @@ export function resolveTimeframeToken(input) {
  * Validate raw candle rows (from Supabase market_data or normalized OHLC arrays).
  * Returns strict closed bars plus rejection telemetry.
  */
-export function validateClosedCandles(rawRows, timeframe = "1m") {
+export function validateClosedCandles(rawRows, timeframe = "1m", nowMs = Date.now()) {
   const step = TIMEFRAME_SECONDS[timeframe] ?? 60;
   const rejected = [];
   let duplicatesRemoved = 0;
@@ -109,6 +109,19 @@ export function validateClosedCandles(rawRows, timeframe = "1m") {
       rejected.push({ index: i, reason: "ohlc_invariant_violated" });
       continue;
     }
+    if ((time + step) * 1000 > Number(nowMs) + 5_000) {
+      rejected.push({ index: i, reason: "future_or_not_yet_closed_timestamp" });
+      continue;
+    }
+
+    const rawVolume = isDbRow
+      ? (r.tick_volume ?? r.volume ?? r.raw_metadata?.volume)
+      : Array.isArray(r) ? r[5] : (r.volume ?? r.tick_volume ?? r.quote_volume ?? r.base_volume);
+    const volume = rawVolume == null ? NaN : Number(rawVolume);
+    if (Number.isFinite(volume) && volume < 0) {
+      rejected.push({ index: i, reason: "negative_volume" });
+      continue;
+    }
 
     if (byTime.has(time)) duplicatesRemoved++;
     byTime.set(time, {
@@ -117,6 +130,7 @@ export function validateClosedCandles(rawRows, timeframe = "1m") {
       high: h,
       low: l,
       close: c,
+      ...(Number.isFinite(volume) ? { volume } : {}),
       closed: true,
       observedAt: isDbRow ? r.observed_at : new Date((time + step) * 1000).toISOString(),
     });
@@ -174,14 +188,18 @@ export function buildMarketDataSnapshot({
   const tickPrice = liveTick && Number.isFinite(Number(liveTick.price)) && Number(liveTick.price) > 0
     ? Number(liveTick.price)
     : null;
-  const tickAgeMs = liveTick?.receivedAtMs ? Math.max(0, nowMs - Number(liveTick.receivedAtMs)) : Infinity;
-  const hasFreshLiveTick = Boolean(tickPrice !== null && tickAgeMs <= 30_000 && (!liveTick.symbol || liveTick.symbol === symbol));
+  const tickReceivedAtMs = Number(liveTick?.receivedAtMs);
+  const tickAgeMs = Number.isFinite(tickReceivedAtMs) ? nowMs - tickReceivedAtMs : Infinity;
+  const hasFreshLiveTick = Boolean(tickPrice !== null && tickAgeMs >= -5_000 && tickAgeMs <= 30_000 && (!liveTick.symbol || liveTick.symbol === symbol));
 
   const lastClosedCloseMs = lastClosed ? (lastClosed.time + step) * 1000 : NaN;
-  const candleAgeMs = Number.isFinite(lastClosedCloseMs) ? Math.max(0, nowMs - lastClosedCloseMs) : Infinity;
+  const rawCandleAgeMs = Number.isFinite(lastClosedCloseMs) ? nowMs - lastClosedCloseMs : Infinity;
+  const futureClosedCandle = Number.isFinite(rawCandleAgeMs) && rawCandleAgeMs < -5_000;
+  const candleAgeMs = Number.isFinite(rawCandleAgeMs) ? Math.max(0, rawCandleAgeMs) : Infinity;
 
   let sourceStatus = "unavailable";
-  if (hasFreshLiveTick) sourceStatus = "live";
+  if (futureClosedCandle) sourceStatus = "invalid_future_timestamp";
+  else if (hasFreshLiveTick) sourceStatus = "live";
   else if (lastClosed) {
     if (candleAgeMs <= maxAgeMs) sourceStatus = "fresh";
     else if (candleAgeMs <= maxAgeMs * 2) sourceStatus = "aging";
@@ -220,7 +238,7 @@ export function buildMarketDataSnapshot({
     sourceStatus,
     isLive: sourceStatus === "live",
     isFresh: sourceStatus === "live" || sourceStatus === "fresh",
-    isStale: sourceStatus === "stale",
+    isStale: sourceStatus === "stale" || sourceStatus === "invalid_future_timestamp",
     closedCandles: cleanClosed,
     formingCandle: cleanForming,
     chartCandles,
@@ -234,7 +252,8 @@ export function buildMarketDataSnapshot({
     fetchedAt: new Date(fetchedAtMs).toISOString(),
     validation: {
       accepted: cleanClosed.length,
-      rejected: rejectedCount,
+      rejected: rejectedCount + (futureClosedCandle ? 1 : 0),
+      future_timestamp_detected: futureClosedCandle,
       duplicatesRemoved,
     },
   };
