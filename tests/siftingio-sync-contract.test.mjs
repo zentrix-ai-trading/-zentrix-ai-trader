@@ -59,3 +59,12 @@ test("live structural FVG/OB filters require displacement, ATR normalization and
   assert.ok(analyzeSource.includes('breakBody >= atr14 * 0.9'));
   assert.ok(analyzeSource.includes('if (!invalidated && !retested) orderBlock'));
 });
+
+
+test("OpenRouter streaming retries low-credit requests with a compact budget", () => {
+  const streamSource = analyzeSource.slice(analyzeSource.indexOf("async function streamOpenRouterResponse"), analyzeSource.indexOf("type Bar ="));
+  assert.ok(streamSource.includes("Math.min(Math.max(256, maxTokens), 700)"));
+  assert.ok(streamSource.includes("if (response.status === 402)"));
+  assert.ok(streamSource.includes("requestStream(384)"));
+  assert.ok(streamSource.includes('code: insufficientCredits ? "AI_CREDITS_INSUFFICIENT" : "AI_PROVIDER_REQUEST_FAILED"'));
+});
