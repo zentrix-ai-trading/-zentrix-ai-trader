@@ -34,3 +34,8 @@ test("SiftingIO stock 4h candles are grouped from regular-session starts", () =>
   assert.ok(syncSource.includes('bar.openTime !== current[current.length-1].openTime + 3_600_000'));
   assert.ok(syncSource.includes('aggregate4h(normalized,Date.now(),spec.assetClass)'));
 });
+
+test("SiftingIO crypto fallback cannot replace a failed Binance feed with stale candles", () => {
+  const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  assert.ok(appSource.includes('if(!activeSnapshot.isFresh)throw new Error("SiftingIO crypto fallback candles are stale; refusing to present them as current market data.")'));
+});
