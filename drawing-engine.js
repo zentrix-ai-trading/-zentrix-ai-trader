@@ -22,6 +22,7 @@ export const AI_LAYERS = [
 // and projected scenarios) remains available from the AI Layers controls on demand.
 export const DEFAULT_ENABLED_LAYERS = new Set([
   "structure",
+  "liquidity",
   "order_block",
   "fvg",
   "sr",
@@ -245,7 +246,7 @@ export function renderOverlays({
         (overlayFilter === "sr" && t !== "sr_zone" && t !== "trendline") ||
         (overlayFilter === "not_order_block" && t === "order_block") ||
         (overlayFilter === "not_fvg" && t === "fvg") ||
-        (overlayFilter === "not_liquidity" && t === "liquidity")
+        (overlayFilter === "not_liquidity" && (t === "liquidity" || t === "liquidity_zone"))
       ) continue;
 
       const prog = revealProgress ? (revealProgress.get(d) ?? 0) : 1;
