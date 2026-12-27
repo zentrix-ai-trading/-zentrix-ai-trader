@@ -569,7 +569,12 @@ export function detectLiquidityPools(bars, pivots, eqTolerance, atrValue = null)
   const lastPrice = Number(bars.at(-1)?.close);
   const atr = Number(atrValue);
   if (!Number.isFinite(lastPrice) || lastPrice <= 0) return [];
-  const volatilityUnit = Number.isFinite(atr) && atr > 0 ? atr : lastPrice * 0.001;
+  const recentRanges = bars.slice(-14).map((bar, index, rows) => {
+    const previousClose = rows[index - 1]?.close ?? bar.open;
+    return Math.max(bar.high - bar.low, Math.abs(bar.high - previousClose), Math.abs(bar.low - previousClose));
+  }).filter((value) => Number.isFinite(value) && value > 0);
+  const estimatedAtr = recentRanges.length ? recentRanges.reduce((sum, value) => sum + value, 0) / recentRanges.length : lastPrice * 0.001;
+  const volatilityUnit = Number.isFinite(atr) && atr > 0 ? atr : estimatedAtr;
   const tolerance = Math.max(Number(eqTolerance) || 0, volatilityUnit * 0.025, lastPrice * 0.000001);
   const candidates = [];
 
@@ -1223,21 +1228,7 @@ export function analyzeTimeframe(rawBars, timeframe = "15m", options = {}) {
     });
   }
 
-  if (inducement) {
-    drawings.push({
-      id: `${timeframe}-inducement-${inducement.time}`,
-      layer: "liquidity",
-      type: "inducement",
-      timeframe,
-      price: inducement.price,
-      startTime: inducement.time,
-      endTime,
-      direction: inducement.direction,
-      label: "IDM",
-      status: "heuristic",
-      evidence: inducement.evidence,
-    });
-  }
+  // Inducement remains available in analysis diagnostics but is not plotted; keep the liquidity layer clean.
 
   // 4. Dealing Range / Premium / Discount / EQ
   if (dealingRange) {
