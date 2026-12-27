@@ -480,8 +480,9 @@ function closeLiveMarketStream(manual=false){
 function scheduleLiveReconnect(symbol,generation){
   if(!currentSession||liveStreamBlocked||generation!==liveStreamGeneration||symbol!==selectedSymbol())return;
   if(liveReconnectTimer)clearTimeout(liveReconnectTimer);
-  // Fast bounded reconnect: never impose a multi-minute client-side pause on live ticks.
-  const delay=Math.min(2000,250*Math.pow(2,Math.min(liveReconnectAttempt++,3)));
+  // Bounded exponential reconnect avoids hammering provider limits after a real outage.
+  // This is stream recovery only; it never blocks chart display or cached history.
+  const delay=Math.min(15000,1000*Math.pow(2,Math.min(liveReconnectAttempt++,4)));
   liveReconnectTimer=setTimeout(()=>connectLiveMarketStream(),delay);
 }
 async function connectLiveMarketStream(){
@@ -1033,6 +1034,7 @@ async function loadChart(){
   const chartSwitchStartedAt=performance.now();
   const symbol=selectedSymbol(),tf=activeTf;
   const route=resolveProviderRoute(symbol);
+  if(route?.primaryProvider==="SiftingIO")connectLiveMarketStream();
   const logChartSwitchStage=(stage,detail={})=>{const elapsed=Math.round(performance.now()-chartSwitchStartedAt);console.debug("[ZENTRIX chart-switch]",{symbol,timeframe:tf,stage,elapsedMs:elapsed,...detail});if(stage==="rendered")$("chart-meta").dataset.switchRenderMs=String(elapsed);};
   liveChartContext=null;
   if(!chart)initChart();
@@ -1041,6 +1043,7 @@ async function loadChart(){
   if(hadCachedSnapshot)logChartSwitchStage("cache-rendered",{cacheHit:true,provider:route?.primaryProvider});
   if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
     activeChartProvider="Binance";
+    connectLiveMarketStream();
     $("chart-symbol").textContent=symbol+" · "+route.providerSymbols.binance;
     $("chart-meta").textContent=tfLabels[tf]+" · Binance Public Spot (loading…)";
     if(!chartHasData)setChartMessage("Loading "+esc(route.providerSymbols.binance)+" "+esc(tf)+" from Binance Public Vision…");
