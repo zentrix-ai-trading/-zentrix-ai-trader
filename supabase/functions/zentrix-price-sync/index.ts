@@ -22,11 +22,11 @@ const freshness: Record<string, number> = {
   "30m": 1_920_000, "1h": 3_720_000, "4h": 15_000_000, "1d": 259_200_000,
 };
 const symbols: Record<string, { path: string; providerSymbol: string; assetClass: string }> = {};
-const fx = ["EURUSD","GBPUSD","USDJPY","USDCHF","USDCAD","AUDUSD","NZDUSD","EURJPY","GBPJPY","EURGBP","EURCHF","EURCAD","EURAUD","EURNZD","GBPCHF","GBPCAD","GBPAUD","GBPNZD","AUDJPY","AUDCAD","AUDCHF","AUDNZD","NZDJPY","NZDCAD","NZDCHF","CADJPY","CADCHF","CHFJPY"];
-for (const s of fx) symbols[s] = { path: "forex", providerSymbol: s, assetClass: "forex" };
+for (const s of ["EURUSD","GBPUSD"]) symbols[s] = { path: "forex", providerSymbol: s, assetClass: "forex" };
 for (const s of ["BTCUSD","ETHUSD"]) symbols[s] = { path: "crypto", providerSymbol: s, assetClass: "crypto" };
 for (const s of ["XAUUSD","XAGUSD"]) symbols[s] = { path: "commodities", providerSymbol: s, assetClass: "commodities" };
-for (const s of ["QQQ","SPY","DIA","AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","AMD"]) symbols[s] = { path: "stocks", providerSymbol: s, assetClass: "stocks" };
+for (const s of ["NVDA"]) symbols[s] = { path: "stocks", providerSymbol: s, assetClass: "stocks" };
+// Index symbols remain intentionally disabled until SiftingIO symbol mapping and entitlement are verified.
 
 function normalizeRows(raw: any[], frame: Frame, now: number) {
   const byOpen = new Map<number, any>();
@@ -39,7 +39,15 @@ function normalizeRows(raw: any[], frame: Frame, now: number) {
         h < Math.max(o,c,l) || l > Math.min(o,c,h)) { rejected++; continue; }
     const closeTime = openTime + frame.ms;
     if (closeTime > now) continue;
-    byOpen.set(openTime, { openTime, closeTime, o, h, l, c, volume: Number.isFinite(v) ? v : null });
+    // Provider candles must start on their declared UTC interval boundary.
+    if (openTime % frame.ms !== 0) { rejected++; continue; }
+    const normalized = { openTime, closeTime, o, h, l, c, volume: Number.isFinite(v) ? v : null };
+    const prior = byOpen.get(openTime);
+    // Reject conflicting duplicate timestamps instead of silently letting last row win.
+    if (prior && (prior.o !== o || prior.h !== h || prior.l !== l || prior.c !== c)) {
+      byOpen.delete(openTime); rejected++; continue;
+    }
+    byOpen.set(openTime, normalized);
   }
   return { candles: [...byOpen.values()].sort((a,b)=>a.openTime-b.openTime), rejected };
 }
@@ -76,7 +84,8 @@ function aggregate4h(hourBars: any[], now: number, assetClass = "") {
   }
   return [...groups.entries()].flatMap(([bucket, group]) => {
     group.sort((a,b)=>a.openTime-b.openTime);
-    if (group.length !== 4 || group.some((b,i)=>b.openTime !== bucket + i*3_600_000)) return [];
+    if (group.length !== 4 || group.some((b,i)=>b.openTime !== bucket + i*3_600_000) ||
+        group.some(b=>b.closeTime !== b.openTime + 3_600_000)) return [];
     return [{ openTime: bucket, closeTime: bucket+14_400_000, o: group[0].o,
       h: Math.max(...group.map(x=>x.h)), l: Math.min(...group.map(x=>x.l)),
       c: group[3].c, volume: group.reduce((sum,x)=>sum+(Number(x.volume)||0),0) }];
@@ -149,7 +158,7 @@ Deno.serve(async (req: Request) => {
     const allowed = [...frames.map(x=>x.timeframe),"4h"];
     const invalid = requested.filter(x=>!allowed.includes(x));
     if (!requested.length || requested.length>7 || invalid.length) return reply({ error:"Invalid timeframe request", unsupported_timeframes:invalid, supported_timeframes:allowed },400);
-    const selected = isCron ? ["1m"] : requested;
+    const selected = requested;
     const apiKey = String(Deno.env.get("SIFTINGIO_API_KEY") ?? "").trim();
     if (!apiKey) return reply({ error:"SiftingIO is not configured. Add SIFTINGIO_API_KEY to Supabase Edge Function Secrets." },503);
 
