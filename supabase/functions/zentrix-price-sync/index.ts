@@ -178,7 +178,7 @@ Deno.serve(async (req: Request) => {
 
     // Protected scheduled full refresh: all seven confirmed SiftingIO symbols and
     // every UI timeframe. Index aliases are excluded until provider mapping is proven.
-    if (isCron && (body?.all_active_markets === true || body?.market)) {
+    if (isCron && body?.all_active_markets === true) {
       const baseTimeframes = frames.map(x=>x.timeframe);
       const summary: Record<string,Record<string,number>> = {};
       const batchMarkets = body?.market ? [String(body.market).trim().toUpperCase()] : Object.keys(symbols);
@@ -226,6 +226,7 @@ Deno.serve(async (req: Request) => {
         timeframes:[...baseTimeframes,"4h"],stored:summary,
         note:"Full SiftingIO reference-data refresh. US100/NASDAQ are not included because direct index symbol coverage is not yet verified."});
     }
+    if (isCron && body?.batch_market === true) body.symbol = body.market;
     const symbol = String(body?.symbol ?? "").trim().toUpperCase();
     const spec = symbols[symbol];
     if (!spec) return reply({ error: "Symbol not supported by SiftingIO routing.", supported: Object.keys(symbols) }, 400);
@@ -248,9 +249,9 @@ Deno.serve(async (req: Request) => {
         data.raw_metadata?.closed_candle===true && age>=0 && age<=(freshness[String(tf)]??120000));
       return { timeframe:tf, fresh };
     }));
-    if (checks.every(x=>x.fresh)) return reply({ ok:true,cached:true,provider:"SiftingIO",symbol,timeframes:selected });
+    if (!isCron && checks.every(x=>x.fresh)) return reply({ ok:true,cached:true,provider:"SiftingIO",symbol,timeframes:selected });
 
-    const stale = selected.filter(tf=>!checks.find(x=>x.timeframe===tf)?.fresh);
+    const stale = isCron ? selected : selected.filter(tf=>!checks.find(x=>x.timeframe===tf)?.fresh);
     const output: Record<string,number> = {};
     const baseFrames = stale.filter(tf=>tf==="4h").length ? [...new Set([...stale.filter(tf=>tf!=="4h"),"1h"])] : stale;
     const results = await Promise.all(baseFrames.map(async tf=>{
