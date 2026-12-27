@@ -12,7 +12,7 @@ const reply = (body: unknown, status = 200) =>
   });
 
 const supportedStocks = new Set([
-  "QQQ","SPY","DIA","AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","AMD",
+  "AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","AMD",
 ]);
 
 async function getSiftingData(apiKey: string, path: string) {
@@ -58,7 +58,7 @@ Deno.serve(async (req: Request) => {
     const body = await req.json();
     const symbol = String(body?.symbol ?? "").trim().toUpperCase();
     if (!supportedStocks.has(symbol)) {
-      return reply({ error: "Fundamentals are available only for supported US-listed stocks and ETFs.", supported_symbols: [...supportedStocks] }, 400);
+      return reply({ error: "Fundamentals are available only for supported US-listed operating companies.", supported_symbols: [...supportedStocks] }, 400);
     }
 
     const apiKey = String(Deno.env.get("SIFTINGIO_API_KEY") ?? "").trim();
