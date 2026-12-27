@@ -49,3 +49,14 @@ test("snapshot quarantines future closed candles and future-dated ticks", () => 
   assert.notEqual(futureTick.sourceStatus, "live");
   assert.notEqual(futureTick.latestPriceKind, "live_tick");
 });
+
+
+test("snapshot rejects a forming candle whose open time is in the future", () => {
+  const snapshot = buildMarketDataSnapshot({
+    symbol: "XAUUSD", timeframe: "1m", nowMs: 1_000_000,
+    closedCandles: [{ time: 800, open: 100, high: 103, low: 99, close: 102 }],
+    formingCandle: { time: 1_010, open: 102, high: 103, low: 101, close: 102 },
+  });
+  assert.equal(snapshot.formingCandle, null);
+  assert.equal(snapshot.latestPriceKind, "closed_candle_close");
+});
