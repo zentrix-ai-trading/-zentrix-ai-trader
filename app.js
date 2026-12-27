@@ -262,6 +262,53 @@ function buildConversationChartContext(symbol){
   aiActionDrawings:aiActionDrawings.filter(d=>d.symbol===targetSymbol),
  });
 }
+function buildLocalChartFallback(context,prompt=""){
+ const chart=context?.chart||{};
+ const tf=String(chart.chart_timeframe||context?.active_timeframe||"unknown");
+ const symbol=String(chart.chart_symbol||context?.symbol||"the selected market");
+ const rows=Array.isArray(context?.recent_closed_candles_ohlc)?context.recent_closed_candles_ohlc:[];
+ const candles=rows.filter(row=>Array.isArray(row)&&row.length>=5&&row.slice(1,5).every(value=>Number.isFinite(Number(value))));
+ const last=candles.at(-1)||null,first=candles.at(-Math.min(10,candles.length))||null;
+ const highs=candles.map(row=>Number(row[2])),lows=candles.map(row=>Number(row[3]));
+ const current=Number.isFinite(Number(chart.last_displayed_price))?Number(chart.last_displayed_price):last?Number(last[4]):null;
+ const change=first&&last&&Number(first[4])!==0?((Number(last[4])-Number(first[4]))/Math.abs(Number(first[4])))*100:null;
+ const high=highs.length?Math.max(...highs):null,low=lows.length?Math.min(...lows):null;
+ const structure=context?.structure_summary||null;
+ const age=Number(chart.candle_age_seconds);
+ const maxAge=({"1m":180,"5m":420,"15m":1020,"30m":1920,"1h":3720,"4h":15000,"1d":259200})[tf]||null;
+ const stale=chart.feed_status==="stale"||chart.feed_status==="invalid_future_timestamp"||
+  (Number.isFinite(age)&&maxAge!==null&&age>maxAge)||context?.consistency_check?.consistent===false;
+ const fmt=value=>Number.isFinite(Number(value))?Number(value).toLocaleString("en-US",{maximumFractionDigits:5}):"unavailable";
+ const lines=[
+  "**ZENTRIX chart analysis — local fallback**",
+  "The AI provider has no available credits for this request. I used the chart snapshot and deterministic evidence available in the workspace instead; this is not an LLM-generated opinion.",
+  "**Market:** "+symbol+" · **Timeframe:** "+tf,
+  "**Displayed price:** "+fmt(current),
+  "**Feed:** "+String(chart.feed_status||"unknown")+" · **Last candle age:** "+(Number.isFinite(age)?age+" seconds":"unknown"),
+  "**Data status:** "+(stale?"STALE / INCONSISTENT — historical context only; do not qualify a trade.":"The available snapshot checks do not flag stale data; this does not verify executable broker pricing.")
+ ];
+ if(candles.length){
+  lines.push("**Recent price action:** "+candles.length+" validated closed candles are attached. Last close: "+fmt(last[4])+"; supplied candle range: "+fmt(low)+" to "+fmt(high)+".");
+  if(change!==null)lines.push("**Recent movement:** "+(change>=0?"+":"")+change.toFixed(3)+"% across the supplied recent candle window.");
+ }else lines.push("**Candle evidence:** No validated closed OHLC candles were included in this chat context, so price action cannot be calculated here.");
+ if(structure){
+  lines.push("**Structure summary:** "+String(structure.direction||"not available")+
+   (structure.condition?"; condition "+structure.condition:"")+
+   (structure.location?"; price location "+structure.location:"")+".");
+  const bits=[];
+  if(Number.isFinite(Number(structure.atr14)))bits.push("ATR14 "+fmt(structure.atr14));
+  if(Number.isFinite(Number(structure.rsi14)))bits.push("RSI14 "+fmt(structure.rsi14));
+  if(Number.isFinite(Number(structure.ema20)))bits.push("EMA20 "+fmt(structure.ema20));
+  if(Number.isFinite(Number(structure.ema50)))bits.push("EMA50 "+fmt(structure.ema50));
+  if(bits.length)lines.push("**Available indicators:** "+bits.join(" · ")+".");
+ }
+ const drawings=context?.existing_drawings?.ai_action_items;
+ if(Array.isArray(drawings)&&drawings.length)lines.push("**Existing AI drawings:** "+drawings.slice(-6).map(d=>String(d.label||d.type||"drawing")).join(", ")+".");
+ lines.push("**Trade qualification:** Not provided. Stale/inconsistent snapshots, unverified provider terms, missing broker quotes or unavailable news must not be treated as a valid setup.");
+ lines.push("**Your request:** "+String(prompt||"Review the chart").slice(0,240));
+ lines.push("For a full AI interpretation, the OpenRouter account needs sufficient credits. The deterministic chart evidence remains available without inventing missing market facts.");
+ return lines.join("\\n");
+}
 async function askOpenRouter(prompt,symbol=selectedSymbol(),onChunk=null){
  const model=selectedOpenRouterModel(),chart_context=buildConversationChartContext(symbol);
  const {data:{session}}=await supabase.auth.getSession();
@@ -274,7 +321,11 @@ async function askOpenRouter(prompt,symbol=selectedSymbol(),onChunk=null){
  if(!response.ok){
   let detail="OpenRouter request failed.";
   try{const body=await response.json();detail=body?.detail||body?.error||body?.message||detail;}catch(_){}
-  if(/\b402\b|insufficient credits|exceed your available credits/i.test(String(detail)))detail="The OpenRouter account has insufficient credits for this request. Add credits and retry. Provider message: "+detail;
+  if(/\\b402\\b|insufficient credits|exceed your available credits/i.test(String(detail))){
+   const fallback=buildLocalChartFallback(chart_context,prompt);
+   if(typeof onChunk==="function")onChunk(fallback,fallback);
+   return fallback;
+  }
   throw new Error(detail);
  }
  if(!response.body)throw new Error("The AI provider did not return a response stream.");
