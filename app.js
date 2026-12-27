@@ -744,8 +744,22 @@ function nearestDrawingAnchor(p){
   if(d.type==="horizontal"&&coords[0]?.y!=null)consider(d,0,Math.abs(coords[0].y-p.y));
   if(d.type==="vertical"&&coords[0]?.x!=null)consider(d,0,Math.abs(coords[0].x-p.x));
   if((d.type==="zone"||d.type==="rr_long"||d.type==="rr_short")&&coords.length>1&&coords.every(q=>q.x!=null&&q.y!=null)){
-   const x1=Math.min(coords[0].x,coords[1].x),x2=Math.max(coords[0].x,coords[1].x),y1=Math.min(coords[0].y,coords[1].y),y2=Math.max(coords[0].y,coords[1].y);
-   if(p.x>=x1-4&&p.x<=x2+4&&p.y>=y1-4&&p.y<=y2+4)consider(d,0,Math.hypot(p.x-coords[0].x,p.y-coords[0].y)<Math.hypot(p.x-coords[1].x,p.y-coords[1].y)?0:1);
+   const a=coords[0],b=coords[1],x1=Math.min(a.x,b.x),x2=Math.max(a.x,b.x),y1=Math.min(a.y,b.y),y2=Math.max(a.y,b.y);
+   if(d.type==="rr_long"||d.type==="rr_short"){
+    const entry=Number(pts[0].price),stop=Number(pts[1].price),risk=d.type==="rr_long"?entry-stop:stop-entry;
+    const ratio=Number.isFinite(Number(d.ratio))&&Number(d.ratio)>0?Number(d.ratio):3;
+    const target=d.type==="rr_long"?entry+risk*ratio:entry-risk*ratio;
+    const targetY=risk>0?candleSeries.priceToCoordinate(target):null;
+    const targetX=(a.x+b.x)/2;
+    if(targetY!=null&&Number.isFinite(targetY)){
+     // The target handle is a real third control point, even though its price is derived.
+     consider(d,2,Math.hypot(targetX-p.x,targetY-p.y));
+     const top=Math.min(a.y,b.y,targetY),bottom=Math.max(a.y,b.y,targetY);
+     if(p.x>=x1-4&&p.x<=x2+4&&p.y>=top-4&&p.y<=bottom+4)consider(d,3,17);
+    }else if(p.x>=x1-4&&p.x<=x2+4&&p.y>=y1-4&&p.y<=y2+4)consider(d,3,17);
+   }else if(p.x>=x1-4&&p.x<=x2+4&&p.y>=y1-4&&p.y<=y2+4){
+    consider(d,0,Math.hypot(p.x-a.x,p.y-a.y)<Math.hypot(p.x-b.x,p.y-b.y)?0:1);
+   }
   }
   if((d.type==="trendline"||d.type==="arrow"||d.type==="measure"||d.type==="fib")&&coords.length>1&&coords.every(q=>q.x!=null&&q.y!=null)){
    const a=coords[0],b=coords[1],dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy,u=len2?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len2)):0;
@@ -754,15 +768,44 @@ function nearestDrawingAnchor(p){
  }
  return best;
 }
-function finishUserDrawing(){if(!drawingDraft)return;userDrawings.push({id:"ud-"+Date.now()+"-"+(++drawIdCounter),type:drawingDraft.type,points:drawingDraft.points.slice(0,2),text:drawingDraft.text,color:"#b8f58a"});selectedUserDrawingId=userDrawings[userDrawings.length-1].id;drawingDraft=null;saveUserDrawings();drawChartOverlays();}
+function finishUserDrawing(){
+ if(!drawingDraft)return;
+ const type=drawingDraft.type,points=drawingDraft.points.slice(0,2);
+ if((type==="rr_long"||type==="rr_short")&&points.length===2){
+  const entry=Number(points[0].price),stop=Number(points[1].price);
+  const valid=type==="rr_long"?entry>stop&&stop>0:stop>entry&&entry>0;
+  if(!valid){drawingDraft=null;drawChartOverlays();addMessage("assistant","DRAWING",type==="rr_long"?"Long Position needs Stop Loss below Entry.":"Short Position needs Stop Loss above Entry.");return;}
+ }
+ const drawing={id:"ud-"+Date.now()+"-"+(++drawIdCounter),type,points,text:drawingDraft.text,color:"#b8f58a"};
+ if(type==="rr_long"||type==="rr_short")drawing.ratio=3;
+ userDrawings.push(drawing);selectedUserDrawingId=drawing.id;drawingDraft=null;saveUserDrawings();drawChartOverlays();
+}
 function onDrawingPointerDown(e){if(!activeDrawTool||["pan","crosshair"].includes(activeDrawTool)||!chartHasData)return;const p=chartPointFromEvent(e);if(!p)return;e.preventDefault();overlayCanvas.setPointerCapture?.(e.pointerId);
- if(activeDrawTool==="cursor"){const hit=nearestDrawingAnchor(p);selectedUserDrawingId=hit?.id||null;dragState=hit?{id:hit.id,index:hit.index}:null;drawChartOverlays();return;}
+ if(activeDrawTool==="cursor"){const hit=nearestDrawingAnchor(p);selectedUserDrawingId=hit?.id||null;dragState=hit?{id:hit.id,index:hit.index,lastPoint:p}:null;drawChartOverlays();return;}
  if(activeDrawTool==="eraser"){const hit=nearestDrawingAnchor(p);if(hit){userDrawings=userDrawings.filter(d=>d.id!==hit.id);saveUserDrawings();}drawChartOverlays();return;}
  if(activeDrawTool==="text"){const text=window.prompt("Chart note:","Note");if(text?.trim()){drawingDraft={type:"text",points:[p],text:text.trim().slice(0,80)};finishUserDrawing();}return;}
  if(activeDrawTool==="horizontal"||activeDrawTool==="vertical"){drawingDraft={type:activeDrawTool,points:[p]};finishUserDrawing();return;}
  if(!drawingDraft){drawingDraft={type:activeDrawTool,points:[p]};drawChartOverlays();}else{drawingDraft.points.push(p);finishUserDrawing();}
 }
-function onDrawingPointerMove(e){if(!activeDrawTool||["pan","crosshair"].includes(activeDrawTool)||!chartHasData)return;const p=chartPointFromEvent(e);if(!p)return;if(dragState){const d=userDrawings.find(x=>x.id===dragState.id);if(d?.points[dragState.index]){d.points[dragState.index]={time:p.time,price:p.price};drawChartOverlays();}}else if(drawingDraft){drawingDraft.preview=p;drawChartOverlays();}}
+function onDrawingPointerMove(e){
+ if(!activeDrawTool||["pan","crosshair"].includes(activeDrawTool)||!chartHasData)return;
+ const p=chartPointFromEvent(e);if(!p)return;
+ if(dragState){
+  const d=userDrawings.find(x=>x.id===dragState.id);if(!d)return;
+  if((d.type==="rr_long"||d.type==="rr_short")&&dragState.index===2&&d.points?.length>=2){
+   const entry=Number(d.points[0].price),stop=Number(d.points[1].price),risk=d.type==="rr_long"?entry-stop:stop-entry;
+   const ratio=d.type==="rr_long"?(p.price-entry)/risk:(entry-p.price)/risk;
+   if(risk>0&&Number.isFinite(ratio)&&ratio>=0.1&&ratio<=100)d.ratio=ratio;
+  }else if(dragState.index===3&&d.points?.length>=2){
+   const dt=Number(p.time)-Number(dragState.lastPoint.time),dp=Number(p.price)-Number(dragState.lastPoint.price);
+   d.points=d.points.map(point=>({time:Number(point.time)+dt,price:Number(point.price)+dp}));
+   dragState.lastPoint=p;
+  }else if(d.points[dragState.index]){
+   d.points[dragState.index]={time:p.time,price:p.price};
+  }
+  drawChartOverlays();
+ }else if(drawingDraft){drawingDraft.preview=p;drawChartOverlays();}
+}
 function onDrawingPointerUp(){if(dragState){dragState=null;saveUserDrawings();}}
 function undoUserDrawing(){userDrawings.pop();saveUserDrawings();drawChartOverlays();}
 function clearUserDrawings(){if(!userDrawings.length||!window.confirm("Delete all manual drawings for "+selectedSymbol()+" "+activeTf+"?"))return;userDrawings=[];selectedUserDrawingId=null;saveUserDrawings();drawChartOverlays();}
