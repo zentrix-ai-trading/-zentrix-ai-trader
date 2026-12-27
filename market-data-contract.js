@@ -81,6 +81,9 @@ export function validateClosedCandles(rawRows, timeframe = "1m", nowMs = Date.no
       if (r.quality_status !== "valid") { rejected.push({ index: i, reason: "invalid_quality" }); continue; }
       if (r.is_delayed) { rejected.push({ index: i, reason: "delayed" }); continue; }
       if (r.raw_metadata?.closed_candle !== true) { rejected.push({ index: i, reason: "not_closed" }); continue; }
+    } else if (typeof r === "object" && (r.closed === false || r.isClosed === false)) {
+      rejected.push({ index: i, reason: "not_closed" });
+      continue;
     }
 
     let time;
