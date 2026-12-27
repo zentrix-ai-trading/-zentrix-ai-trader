@@ -192,50 +192,70 @@ Deno.serve(async (req: Request) => {
     if (isCron && body?.all_active_markets === true) {
       const baseTimeframes = frames.map(x=>x.timeframe);
       const summary: Record<string,Record<string,number>> = {};
+      const errors: Record<string,Record<string,string>> = {};
       const batchMarkets = body?.market ? [String(body.market).trim().toUpperCase()] : Object.keys(symbols);
       if (batchMarkets.some(market => !symbols[market])) return reply({error:"Batch market is not enabled for SiftingIO",supported:Object.keys(symbols)},400);
+      let totalStored = 0;
       for (const market of batchMarkets) {
         const spec = symbols[market];
         const marketRows: Record<string,any[]> = {};
         summary[market] = {};
+        errors[market] = {};
         for (const tf of baseTimeframes) {
-          const frame=frames.find(x=>x.timeframe===tf)!;
-          const fetched=await fetchBars(apiKey,market,spec,frame);
-          if (!fetched.candles.length) throw new Error("No completed "+tf+" candles for "+market+" in scheduled full refresh.");
-          const rows=fetched.candles.map(row=>({
-            instrument_symbol:market,source_id:source.id,timeframe:tf,
-            observed_at:new Date(row.closeTime).toISOString(),received_at:new Date().toISOString(),
-            open_price:row.o,high_price:row.h,low_price:row.l,close_price:row.c,last_price:row.c,
-            tick_volume:row.volume,is_delayed:false,quality_status:"valid",
-            raw_metadata:{provider_name:"SiftingIO",provider_symbol:spec.providerSymbol,asset_class:spec.assetClass,
-              provider_timezone:"UTC",candle_open:new Date(row.openTime).toISOString(),closed_candle:true,
-              price_component:"aggregated_reference",volume_semantics:spec.assetClass==="stocks"?"shares":spec.assetClass==="forex"?"comparable_source_average_or_zero":"comparable_source_average"}
-          }));
-          const {error}=await admin.from("market_data").upsert(rows,{onConflict:"source_id,instrument_symbol,timeframe,observed_at"});
-          if(error) throw new Error("Scheduled write failed for "+market+" "+tf+": "+error.message);
-          marketRows[tf]=rows;summary[market][tf]=rows.length;
+          try {
+            const frame=frames.find(x=>x.timeframe===tf)!;
+            const fetched=await fetchBars(apiKey,market,spec,frame);
+            if (!fetched.candles.length) throw new Error("No completed candles returned (market may be closed or provider data unavailable).");
+            const rows=fetched.candles.map(row=>({
+              instrument_symbol:market,source_id:source.id,timeframe:tf,
+              observed_at:new Date(row.closeTime).toISOString(),received_at:new Date().toISOString(),
+              open_price:row.o,high_price:row.h,low_price:row.l,close_price:row.c,last_price:row.c,
+              tick_volume:row.volume,is_delayed:false,quality_status:"valid",
+              raw_metadata:{provider_name:"SiftingIO",provider_symbol:spec.providerSymbol,asset_class:spec.assetClass,
+                provider_timezone:"UTC",candle_open:new Date(row.openTime).toISOString(),closed_candle:true,
+                price_component:"aggregated_reference",volume_semantics:spec.assetClass==="stocks"?"shares":spec.assetClass==="forex"?"comparable_source_average_or_zero":"comparable_source_average"}
+            }));
+            const {error}=await admin.from("market_data").upsert(rows,{onConflict:"source_id,instrument_symbol,timeframe,observed_at"});
+            if(error) throw new Error("Scheduled write failed: "+error.message);
+            marketRows[tf]=rows;summary[market][tf]=rows.length;totalStored+=rows.length;
+          } catch (error) {
+            errors[market][tf]=String(error instanceof Error?error.message:error).slice(0,220);
+          }
         }
-        const hourly=marketRows["1h"].map(r=>({openTime:Date.parse(r.raw_metadata.candle_open),closeTime:Date.parse(r.observed_at),
-          o:Number(r.open_price),h:Number(r.high_price),l:Number(r.low_price),c:Number(r.close_price),volume:r.tick_volume}));
-        const four=aggregate4h(hourly,Date.now(),spec.assetClass);
-        if(four.length){
-          const rows=four.map(row=>({instrument_symbol:market,source_id:source.id,timeframe:"4h",
-            observed_at:new Date(row.closeTime).toISOString(),received_at:new Date().toISOString(),
-            open_price:row.o,high_price:row.h,low_price:row.l,close_price:row.c,last_price:row.c,
-            tick_volume:row.volume,is_delayed:false,quality_status:"valid",
-            raw_metadata:{provider_name:"SiftingIO",provider_symbol:spec.providerSymbol,asset_class:spec.assetClass,
-              provider_timezone:"UTC",candle_open:new Date(row.openTime).toISOString(),closed_candle:true,
-              price_component:"aggregated_reference",derived_from:"SiftingIO 1h OHLCV",constituent_count:4}}));
-          const {error}=await admin.from("market_data").upsert(rows,{onConflict:"source_id,instrument_symbol,timeframe,observed_at"});
-          if(error) throw new Error("Scheduled write failed for "+market+" 4h: "+error.message);
-          summary[market]["4h"]=rows.length;
-        }
+        const hourly=marketRows["1h"] ?? [];
+        if(hourly.length){
+          const normalized=hourly.map(r=>({openTime:Date.parse(r.raw_metadata.candle_open),closeTime:Date.parse(r.observed_at),
+            o:Number(r.open_price),h:Number(r.high_price),l:Number(r.low_price),c:Number(r.close_price),volume:r.tick_volume}));
+          const four=aggregate4h(normalized,Date.now(),spec.assetClass);
+          if(four.length){
+            const rows=four.map(row=>({instrument_symbol:market,source_id:source.id,timeframe:"4h",
+              observed_at:new Date(row.closeTime).toISOString(),received_at:new Date().toISOString(),
+              open_price:row.o,high_price:row.h,low_price:row.l,close_price:row.c,last_price:row.c,
+              tick_volume:row.volume,is_delayed:false,quality_status:"valid",
+              raw_metadata:{provider_name:"SiftingIO",provider_symbol:spec.providerSymbol,asset_class:spec.assetClass,
+                provider_timezone:"UTC",candle_open:new Date(row.openTime).toISOString(),closed_candle:true,
+                price_component:"aggregated_reference",derived_from:"SiftingIO 1h OHLCV",constituent_count:4}}));
+            const {error}=await admin.from("market_data").upsert(rows,{onConflict:"source_id,instrument_symbol,timeframe,observed_at"});
+            if(error) errors[market]["4h"]="Scheduled write failed: "+error.message;
+            else {summary[market]["4h"]=rows.length;totalStored+=rows.length;}
+          } else errors[market]["4h"]="Not enough completed 1h candles to construct a 4h candle.";
+        } else errors[market]["4h"]="Skipped because the 1h refresh did not succeed.";
+        if(Object.keys(errors[market]).length===0) delete errors[market];
       }
-      await admin.from("data_sources").update({status:"connected",last_success_at:new Date().toISOString(),
-        last_error_at:null,last_error_summary:null}).eq("id",source.id);
-      return reply({ok:true,provider:"SiftingIO",scheduled_full_refresh:true,markets:Object.keys(symbols),
-        timeframes:[...baseTimeframes,"4h"],stored:summary,
-        note:"Full SiftingIO reference-data refresh. US100/NASDAQ are not included because direct index symbol coverage is not yet verified."});
+      const hasErrors=Object.keys(errors).length>0;
+      const statusUpdate:any=hasErrors
+        ? {status:"degraded",last_error_at:new Date().toISOString(),
+            last_error_summary:Object.entries(errors).map(([market,frames])=>market+": "+Object.entries(frames).map(([tf,msg])=>tf+" "+msg).join(", ")).join(" | ").slice(0,900)}
+        : {status:"connected",last_success_at:new Date().toISOString(),last_error_at:null,last_error_summary:null};
+      if(totalStored>0) statusUpdate.last_success_at=new Date().toISOString();
+      await admin.from("data_sources").update(statusUpdate).eq("id",source.id);
+      if(totalStored===0) return reply({ok:false,provider:"SiftingIO",scheduled_full_refresh:true,markets:batchMarkets,
+        errors,note:"No new candles were stored. Existing cached history was preserved and is not marked fresh."},502);
+      return reply({ok:true,partial:hasErrors,provider:"SiftingIO",scheduled_full_refresh:true,markets:batchMarkets,
+        timeframes:[...baseTimeframes,"4h"],stored:summary,errors,
+        note:hasErrors
+          ?"Partial scheduled refresh. Failed timeframes remain stale; cached history was preserved and cannot qualify a trade."
+          :"Scheduled SiftingIO reference-data refresh completed. FX/commodity values are not executable broker quotes."});
     }
     if (isCron && body?.batch_market === true) body.symbol = body.market;
     const symbol = String(body?.symbol ?? "").trim().toUpperCase();
