@@ -32,3 +32,8 @@ test("workspace loads and displays fundamentals only for supported stock routes"
   assert.ok(appSource.includes('route?.assetClass!=="stocks"'));
   assert.ok(htmlSource.includes('id="fundamentals-panel"'));
 });
+
+test("fundamentals panel hides ETFs and unsupported stock symbols", () => {
+  assert.ok(appSource.includes('const SIFTINGIO_FUNDAMENTALS_SYMBOLS=new Set(["AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","AMD"])'));
+  assert.ok(appSource.includes('!SIFTINGIO_FUNDAMENTALS_SYMBOLS.has(symbol)'));
+});
