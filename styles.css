@@ -1180,18 +1180,24 @@ body{--z-spot-x:50%;--z-spot-y:22%}body::before{will-change:transform,opacity;an
 }
 
 
-/* Instrument identity is overlaid inside the candlestick canvas, like TradingView. */
+/* Compact, clipped instrument label anchored fully inside the candle plot. */
 #chart .chart-instrument-overlay{
- position:absolute;z-index:30;top:12px;left:14px;max-width:calc(100% - 100px);
- pointer-events:none;display:flex;align-items:flex-start;
+ position:absolute;z-index:30;top:12px;left:12px;
+ width:max-content;max-width:calc(100% - 24px);min-width:0;
+ box-sizing:border-box;padding:5px 9px;
+ display:block;overflow:hidden;pointer-events:none;
+ border:1px solid rgba(145,170,151,.22);border-radius:6px;
+ background:rgba(5,10,8,.78);backdrop-filter:blur(5px);
 }
 #chart .chart-instrument-overlay #chart-instrument-name{
- display:block;color:#e5eee8;font:600 13px/1.35 var(--z-ui,Manrope,sans-serif);
- letter-spacing:.005em;text-shadow:0 1px 3px rgba(0,0,0,.85);white-space:normal;
+ display:block;max-width:100%;min-width:0;box-sizing:border-box;
+ color:#e5eee8;font:600 12px/1.3 var(--z-ui,Manrope,sans-serif);
+ letter-spacing:0;text-shadow:0 1px 2px rgba(0,0,0,.8);
+ white-space:normal;overflow-wrap:anywhere;word-break:normal;
 }
 @media(max-width:600px){
- #chart .chart-instrument-overlay{top:9px;left:10px;max-width:calc(100% - 80px)}
- #chart .chart-instrument-overlay #chart-instrument-name{font-size:11px}
+ #chart .chart-instrument-overlay{top:9px;left:9px;max-width:calc(100% - 18px);padding:4px 7px}
+ #chart .chart-instrument-overlay #chart-instrument-name{font-size:10px;line-height:1.25}
 }
 
 
