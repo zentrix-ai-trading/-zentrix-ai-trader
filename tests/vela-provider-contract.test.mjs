@@ -155,5 +155,6 @@ test("Vela keeps crypto on Binance first and never invents a Nasdaq Composite ma
   const {context}=makeVelaAdapterHarness();
   const crypto=Array.from(context.resolveZentrixVelaProviderCandidates("BTCUSD"),item=>[item.provider,item.providerSymbol,item.role]);
   assert.deepEqual(crypto,[["Binance","BTCUSDT","primary"],["BiQuote","BTCUSD","explicit fallback"]]);
+  assert.deepEqual(Array.from(context.resolveZentrixVelaProviderCandidates("US100"),item=>[item.provider,item.providerSymbol,item.role]),[["BiQuote","USTEC","explicit fallback"]]);
   assert.equal(context.resolveZentrixVelaProviderCandidates("NASDAQ").length,0);
 });
