@@ -48,7 +48,7 @@ const $ = id => document.getElementById(id);
 const ZENTRIX_PROVIDER_BRAND_RULES = [
   /SiftingIO/gi,
   /BiQuote/gi,
-  /Binance(?:\\s+Public(?:\\s+Vision)?)?/gi,
+  /Binance(?:\s+Public(?:\s+Vision)?)?/gi,
 ];
 function brandZentrixVisibleText(value) {
   let branded = String(value ?? "");
@@ -3555,18 +3555,18 @@ async function performZentrixVelaPreviewStartup(force = null) {
     legacyHost.hidden=true;$("multi-chart-grid")?.classList.add("hidden");
     document.querySelector(".chart-panel")?.classList.add("vela-active");
     $("workspace")?.classList.add("vela-active");
-    $("chart-symbol").textContent=symbol+" · "+result.providerSymbol;
+    $("chart-symbol").textContent=symbol;
     $("chart-price").textContent=Number(activeSnapshot.formingCandle?.close??activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
     $("chart-meta").textContent="ZENTRIX · "+tfLabels[activeTf]+" · "+activeSnapshot.barCount+" validated candles";
     $("chart-time").textContent="ZENTRIX · "+symbol+" · "+activeTf;
-    $("feed-pill").textContent=result.provider.toUpperCase()+" · "+(activeSnapshot.isFresh?"FRESH":"STALE");
+    $("feed-pill").textContent="ZENTRIX · "+(activeSnapshot.isFresh?"FRESH":"STALE");
     $("feed-pill").className="pill "+(activeSnapshot.isFresh?"good":"warn");
     $("feed-label").textContent="ZENTRIX VERIFIED MARKET DATA";
     $("feed-detail").textContent="Validated market reference. Freshness and source integrity are checked internally."+(selected.failures?.length?" Provider fallback diagnostics are available in the internal audit.":"");
     setZentrixVelaPreviewControls(false);
     button.setAttribute("aria-pressed","true");button.textContent="Vela active";button.hidden=true;
     const routeDiagnostics=selected.failures?.length?" · Primary provider diagnostics: "+selected.failures.join(" | "):"";
-    if(status){status.hidden=false;status.textContent="VELA · "+symbol+" · "+activeTf+" · "+result.provider+" ("+selected.role+") · "+activeSnapshot.barCount+" validated candles."+routeDiagnostics;}
+    if(status){status.hidden=false;status.textContent="ZENTRIX · "+symbol+" · "+activeTf+" · "+activeSnapshot.barCount+" validated candles."+ (selected.failures?.length?" · internal source fallback was used":"");}
     updateAIContextPill();
     void connectLiveMarketStream();
     return {ok:true,symbol,timeframe:activeTf,provider:result.provider,role:selected.role,bars:activeSnapshot.barCount};
