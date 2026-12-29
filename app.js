@@ -56,27 +56,27 @@ function applyZentrixProviderBranding(root = document.body) {
   while (walker.nextNode()) {
     const node = walker.currentNode, parent = node.parentElement;
     if (parent && !/^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|INPUT)$/i.test(parent.tagName) &&
-        /SiftingIO|BiQuote|Binance/i.test(node.nodeValue || "")) nodes.push(node);
+        /BiQuote/i.test(node.nodeValue || "")) nodes.push(node);
   }
   for (const node of nodes) node.nodeValue = brandZentrixVisibleText(node.nodeValue);
   const elements = root.nodeType === Node.ELEMENT_NODE ? [root, ...root.querySelectorAll("*")] : [...root.querySelectorAll("*")];
   for (const element of elements) for (const attr of ["title","aria-label","data-tooltip"]) {
     const value=element.getAttribute?.(attr);
-    if(value&&/SiftingIO|BiQuote|Binance/i.test(value))element.setAttribute(attr,brandZentrixVisibleText(value));
+    if(value&&/BiQuote/i.test(value))element.setAttribute(attr,brandZentrixVisibleText(value));
   }
 }
 if (typeof document !== "undefined" && document.body) {
   applyZentrixProviderBranding();
   const zentrixBrandObserver = new MutationObserver(records => {
     for (const record of records) {
-      if(record.type==="characterData"&&/SiftingIO|BiQuote|Binance/i.test(record.target.nodeValue||"")){
+      if(record.type==="characterData"&&/BiQuote/i.test(record.target.nodeValue||"")){
         record.target.nodeValue=brandZentrixVisibleText(record.target.nodeValue);
       }else if(record.type==="attributes"){
         const value=record.target.getAttribute(record.attributeName);
         if(value&&/SiftingIO|BiQuote|Binance/i.test(value))record.target.setAttribute(record.attributeName,brandZentrixVisibleText(value));
       }else{
         for(const node of record.addedNodes||[]){
-          if(node.nodeType===Node.TEXT_NODE&&/SiftingIO|BiQuote|Binance/i.test(node.nodeValue||""))node.nodeValue=brandZentrixVisibleText(node.nodeValue);
+          if(node.nodeType===Node.TEXT_NODE&&/BiQuote/i.test(node.nodeValue||""))node.nodeValue=brandZentrixVisibleText(node.nodeValue);
           else if(node.nodeType===Node.ELEMENT_NODE)applyZentrixProviderBranding(node);
         }
       }
@@ -529,26 +529,7 @@ function showAuth(){$("auth-view").classList.remove("hidden");$("workspace").cla
 function subscribeMarketData(){
   if(marketDataChannel){supabase.removeChannel(marketDataChannel);marketDataChannel=null;}
   pendingRealtimeRow=null;
-  if(!currentSession)return;
-  if(zentrixVelaRequired)return;
-  const symbol=selectedSymbol();
-  const route=resolveProviderRoute(symbol);
-  // Never subscribe a Binance-routed crypto chart to Supabase SiftingIO crypto spot rows.
-  if(route?.browserDirectRest&&route.primaryProvider==="Binance")return;
-  marketDataChannel=supabase.channel("zentrix-market-"+symbol)
-    .on("postgres_changes",{event:"*",schema:"public",table:"market_data",filter:"instrument_symbol=eq."+symbol},payload=>{
-      if(payload.new?.timeframe!==activeTf||payload.new?.instrument_symbol!==selectedSymbol())return;
-      const incoming=payload.new;
-      if(!pendingRealtimeRow||Date.parse(incoming.observed_at)>Date.parse(pendingRealtimeRow.observed_at))pendingRealtimeRow=incoming;
-      if(realtimeReloadTimer)clearTimeout(realtimeReloadTimer);
-      realtimeReloadTimer=setTimeout(()=>{
-        const newest=pendingRealtimeRow;pendingRealtimeRow=null;
-        if(latestAnalysis)latestAnalysis.stale=true;
-        try{applyRealtimeCandle(newest);chart?.timeScale().scrollToRealTime();}
-        catch(_){loadChart();}
-        
-      },100);
-    }).subscribe(status=>{if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"){$("feed-label").textContent="LIVE UPDATES DISCONNECTED";}});
+  // Vela requests validated history from BiQuote directly; no legacy market_data subscription is used.
 }
 function closeLiveMarketStream(manual=false){
   ++liveStreamGeneration;
@@ -1872,7 +1853,7 @@ async function runAnalysis(prompt){
          await loadChart();await loadFeedStatus();
        }
      }
-    setAnalysisStage(marketMode?"Building the market narrative and checking timeframe evidence…":"Generating the answer…",true);wait.classList.add("is-loading");if(marketMode&&!useDirectBinance)setThinkingStep("structure");
+    setAnalysisStage(marketMode?"Building the market narrative and checking timeframe evidence…":"Generating the answer…",true);wait.classList.add("is-loading");if(marketMode)setThinkingStep("structure");
     if(!marketMode){
       const recent=[...document.querySelectorAll(".chat-message:not(.is-loading)")].slice(-13,-1).map(node=>{
         const role=node.classList.contains("user")?"USER":"ZENTRIX";
