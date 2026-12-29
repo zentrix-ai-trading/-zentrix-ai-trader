@@ -35,6 +35,8 @@ test("Vela startup and market switches wait for history and require validated ba
   assert.match(app,/await chart\.setMarket\(\{symbol:candidate\.key\+":"\+candidate\.providerSymbol,timeframe:velaTimeframe\}\)/);
   assert.match(app,/"30m":"30m"/);
   assert.match(app,/history completed with only .* validated candles; at least 20 are required/);
+  assert.match(app,/for\(let attempt=0;attempt<2;attempt\+\+\)/);
+  assert.match(app,/attempt===0&&transient/);
   assert.match(app,/if\(syncInFlight\)\{[\s\S]{0,160}await syncInFlight/);
   assert.match(app,/Vela refresh was superseded by a newer market or timeframe selection/);
   assert.match(app,/velaHost\.style\.visibility="hidden"/);
@@ -165,14 +167,16 @@ test("actual Vela adapters expose bare tickers and preserve provider-specific hi
   assert.equal(context.zentrixVelaBarsCache.get("US100|1m").result.provider,"BiQuote");
   assert.equal(context.zentrixVelaBarsCache.get("US100|1m").result.providerSymbol,"USTEC");
   const setMarketCalls=[];
-  const chart={async setMarket(args){setMarketCalls.push(args);const [provider,ticker]=args.symbol.split(":");await providers[provider]().getBars(ticker,args.timeframe,{});},async historyComplete(){}};
+  let failOnce=true;
+  const chart={async setMarket(args){setMarketCalls.push(args);if(failOnce){failOnce=false;throw new Error("network timeout");}const [provider,ticker]=args.symbol.split(":");await providers[provider]().getBars(ticker,args.timeframe,{});},async historyComplete(){}};
   const selected=await context.loadZentrixVelaMarket(chart,"XAUUSD","1m");
   assert.equal(selected.provider,"SiftingIO");
   assert.equal(selected.role,"primary");
   assert.equal(setMarketCalls[0].timeframe,"1");
+  assert.equal(setMarketCalls[1].timeframe,"1");
   const timeframeMap=[["5m","5"],["15m","15"],["30m","30m"],["1h","60"],["4h","240"],["1d","D"]];
   for(const [appTf] of timeframeMap)await context.loadZentrixVelaMarket(chart,"XAUUSD",appTf);
-  assert.deepEqual(setMarketCalls.slice(1).map(call=>call.timeframe),timeframeMap.map(([,velaTf])=>velaTf));
+  assert.deepEqual(setMarketCalls.slice(2).map(call=>call.timeframe),timeframeMap.map(([,velaTf])=>velaTf));
   await assert.rejects(()=>providers.siftingio().getBars("biquote:XAUUSD","1",{}),/provider namespace mismatch/);
 });
 
