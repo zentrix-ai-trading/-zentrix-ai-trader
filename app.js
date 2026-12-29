@@ -246,17 +246,19 @@ function buildConversationChartContext(symbol){
  const targetRoute=resolveProviderRoute(targetSymbol);
  const velaEntry=zentrixVelaPreviewActive?zentrixVelaBarsCache.get(targetSymbol+"|"+targetTf):null;
  const velaFresh=Boolean(velaEntry?.result?.ok&&Date.now()-velaEntry.storedAt<=Math.max(120000,tfMaxAgeMs[targetTf]||120000));
+ const velaCandidate=resolveZentrixVelaProviderCandidates(targetSymbol).find(item=>item.provider===(velaEntry?.result?.provider||activeChartProvider))||resolveZentrixVelaProviderCandidates(targetSymbol)[0]||null;
+ const velaProvider=velaEntry?.result?.provider||velaCandidate?.provider||"unavailable";
+ const velaProviderSymbol=velaEntry?.result?.providerSymbol||velaCandidate?.providerSymbol||targetSymbol;
+ const velaQuoteBasis=velaEntry?.result?.quoteBasis||(velaProvider==="BiQuote"?resolveBiQuoteSymbol(targetSymbol)?.quoteBasis:targetRoute?.quoteBasis)||"provider quote basis unavailable";
  const velaSnapshot=velaFresh?buildMarketDataSnapshot({
-  symbol:targetSymbol,timeframe:targetTf,provider:velaEntry.result.provider||targetRoute?.primaryProvider||"unavailable",
-  providerSymbol:velaEntry.result.providerSymbol||targetRoute?.providerSymbols?.[velaEntry.result.provider==="Binance"?"binance":"siftingio"]||targetSymbol,
-  quoteBasis:velaEntry.result.quoteBasis||targetRoute?.quoteBasis||"validated provider reference",
+  symbol:targetSymbol,timeframe:targetTf,provider:velaProvider,
+  providerSymbol:velaProviderSymbol,quoteBasis:velaQuoteBasis,
   closedCandles:velaEntry.result.closedCandles||[],formingCandle:velaEntry.result.formingCandle||null
  }):null;
  const snap=mcSnap?.snapshot
   ||(zentrixVelaPreviewActive?(velaSnapshot||buildMarketDataSnapshot({
-   symbol:targetSymbol,timeframe:targetTf,provider:"BiQuote",
-   providerSymbol:resolveBiQuoteSymbol(targetSymbol)?.symbol||targetSymbol,
-   quoteBasis:resolveBiQuoteSymbol(targetSymbol)?.quoteBasis||"BiQuote data unavailable",
+   symbol:targetSymbol,timeframe:targetTf,provider:velaProvider,
+   providerSymbol:velaProviderSymbol,quoteBasis:velaQuoteBasis,
    closedCandles:[],formingCandle:null
   })):null)
   ||(activeSnapshot&&activeSnapshot.symbol===targetSymbol&&activeSnapshot.timeframe===targetTf?activeSnapshot:null)
