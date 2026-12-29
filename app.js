@@ -3247,6 +3247,7 @@ function createZentrixVelaProviders() {
     async listSymbols(){
       return [...symbolsByProvider[key].values()].map(item=>({
         ticker:item.providerSymbol,
+        prefix:"ZENTRIX",
         description:item.internal+" · "+(item.role==="primary"?"primary":"explicit fallback")
       }));
     },
@@ -3541,7 +3542,7 @@ async function performZentrixVelaPreviewStartup(force = null) {
       if(renderer?.supports?.("priceLabel"))renderer.set("priceLabel",true);
       // Vela's own corrected clock drives its price-axis countdown. Do not run
       // the legacy chart timer against a hidden, unrelated candle series.
-      if(renderer?.supports?.("attribution"))renderer.set("attribution",false);
+      // Keep Vela's required chart-library attribution visible; provider labels are branded separately.
     }catch(error){console.warn("[ZENTRIX Vela native chart settings]",error);}
     try{
       const state=zentrixVelaPreview.getState?.();
