@@ -130,7 +130,7 @@ test("actual Vela adapters expose bare tickers and preserve provider-specific hi
   const bars=await providers.siftingio().getBars("XAUUSD","1",{});
   assert.equal(bars.length,25);
   assert.equal(bars[0].time,Math.floor(new Date(row.observed_at).getTime()/1000)*1000);
-  assert.deepEqual(filters[0],["raw_metadata->>provider_name","eq","SiftingIO"]);
+  assert.deepEqual(Array.from(filters[0]),["raw_metadata->>provider_name","eq","SiftingIO"]);
   assert.equal(context.zentrixVelaBarsCache.get("XAUUSD|1m").result.provider,"SiftingIO");
   await assert.rejects(()=>providers.siftingio().getBars("biquote:XAUUSD","1",{}),/provider namespace mismatch/);
 });
