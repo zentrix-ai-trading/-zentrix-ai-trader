@@ -1784,36 +1784,12 @@ function isLiveChartQuestion(prompt){
     && /\b(?:chart|market|xauusd|xau\/usd|btcusd|ethusd|btc|eth)\b/i.test(prompt);
 }
 async function getChartAccessAnswer(symbol){
-  const route=resolveProviderRoute(symbol);
-  if(route?.browserDirectRest&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO"){
-    const snap=activeSnapshot?.symbol===symbol&&activeSnapshot?.timeframe===activeTf?activeSnapshot:null;
-    if(!snap?.barCount)return "Binance Public Vision data for "+route.providerSymbols.binance+" ("+activeTf+") is not loaded yet. Click Refresh to load it; I will not substitute SiftingIO crypto spot.";
-    const lastTime=snap.latestCandleTime?new Date(snap.latestCandleTime*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
-    return "Yes. I am reading "+symbol+" via Binance Public Vision "+route.providerSymbols.binance+" ("+route.quoteBasis+") on "+activeTf.toUpperCase()+". Status: "+snap.sourceStatus.toUpperCase()+". Latest price: "+formatPrice(snap.latestPrice)+" ("+snap.latestPriceKind.replace(/_/g," ")+"), "+snap.barCount+" closed candles, latest timestamp "+lastTime+". Note: quote basis is USDT spot proxy, not USD spot.";
-  }
-  const [{data:status,error:statusError},{data:candle,error:candleError}]=await Promise.all([
-    supabase.functions.invoke("zentrix-status",{method:"GET"}),
-    supabase.from("market_data").select("observed_at,quality_status,is_delayed,close_price,raw_metadata")
-      .eq("instrument_symbol",symbol).eq("timeframe",activeTf)
-      .filter("raw_metadata->>provider_name","eq","SiftingIO")
-      .order("observed_at",{ascending:false}).limit(1).maybeSingle()
-  ]);
-  if(statusError||!status)return "I can’t confirm live chart access right now because the feed status could not be verified. I won’t guess from old prices.";
-  const source=(status.providers||[]).find(p=>p.provider==="SiftingIO"&&p.data_category==="price");
-  const lastSuccess=source?.last_success_at?new Date(source.last_success_at):null;
-  const lastCandle=candle?.observed_at?new Date(candle.observed_at):null;
-  const ageMs=lastCandle?Date.now()-lastCandle.getTime():Infinity;
-  const maxAge=tfMaxAgeMs[activeTf]||120000;
-  const recentSync=lastSuccess&&Number.isFinite(lastSuccess.getTime())&&Date.now()-lastSuccess.getTime()>=0&&Date.now()-lastSuccess.getTime()<=10*60*1000;
-  const fresh=!candleError&&source?.status==="connected"&&source?.terms_verified===true&&recentSync&&lastCandle&&Number.isFinite(ageMs)&&ageMs>=0&&ageMs<=maxAge&&candle.quality_status==="valid"&&!candle.is_delayed;
-  const time=d=>d&&!isNaN(d)?d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
-  if(fresh)return "Yes. I can read the latest verified "+symbol+" "+activeTf+" candle, timestamped "+time(lastCandle)+". The feed uses periodic SiftingIO snapshots, not tick-by-tick streaming.";
-  const reason=source?.terms_verified!==true
-    ?"The source terms are not approved for trade decisions in this app's current distribution."
-    :String(source?.last_error_summary||"").toLowerCase().includes("credit")||String(source?.last_error_summary||"").toLowerCase().includes("limit")
-    ?"SiftingIO has rate-limited the free API allowance."
-    :"The provider is not currently confirming a healthy live feed.";
-  return "Not reliably right now. "+reason+" Last successful provider sync: "+time(lastSuccess)+". Latest stored "+symbol+" "+activeTf+" candle: "+time(lastCandle)+". I can explain chart concepts, but I won’t describe these stored candles as live market conditions.";
+  const snap=activeSnapshot?.symbol===symbol&&activeSnapshot?.timeframe===activeTf&&activeChartProvider==="BiQuote"?activeSnapshot:null;
+  if(!snap?.barCount)return "I cannot confirm a verified BiQuote snapshot for "+symbol+" "+activeTf+" yet. Vela is the chart engine; BiQuote is the only market-data source. I will not use stored data from another provider.";
+  const lastTime=snap.latestCandleTime?new Date(snap.latestCandleTime*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
+  const tickAge=liveLastTickAt?Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000)):null;
+  const live=tickAge!==null&&tickAge<=30&&liveStreamSymbol===symbol+"|BiQuote";
+  return "Yes. Vela is displaying "+symbol+" using BiQuote "+(snap.providerSymbol||symbol)+" on "+activeTf.toUpperCase()+". "+(live?"A matching SignalR tick was received "+tickAge+" seconds ago. ":"No recent SignalR tick is verified; this is the latest validated historical candle. ")+"Latest price: "+formatPrice(snap.latestPrice)+". "+snap.barCount+" closed candles; latest candle timestamp "+lastTime+". Quote basis: "+(snap.quoteBasis||"BiQuote reference data")+".";
 }
 function isFeedProbePrompt(prompt){
   return /\b(?:test|check|probe)\b/i.test(prompt) && /\b(?:biquote|alternate feed|alternative feed|other feed)\b/i.test(prompt);
