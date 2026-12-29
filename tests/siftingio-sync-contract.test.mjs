@@ -59,7 +59,10 @@ test("BiQuote is the sole active market-data route; legacy sync is not called by
   assert.match(appSource,/connectBiQuoteSignalR\(\[biQuoteSymbol\]/);
   const velaAdapter=appSource.slice(appSource.indexOf("function createZentrixVelaProviders()"),appSource.indexOf("async function loadZentrixVelaMarket"));
   assert.doesNotMatch(velaAdapter,/SiftingIO|siftingio|Binance|binance/);
-  assert.doesNotMatch(appSource,/buildBinanceKlineStreamUrl\(symbol/);
+  const streamStart=appSource.indexOf("async function connectLiveMarketStream()");
+  const streamEnd=appSource.indexOf("function applyLiveTick(",streamStart);
+  const activeStream=appSource.slice(streamStart,streamEnd);
+  assert.doesNotMatch(activeStream,/SiftingIO|siftingio|Binance|binance/);
 });
 
 test("live analysis consumes provider tick activity without misrepresenting it as traded volume", () => {
