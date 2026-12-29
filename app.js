@@ -1368,7 +1368,6 @@ $("biquote-audit")?.addEventListener("click",async()=>{
   addMessage("assistant","BIQUOTE AUDIT ERROR",String(error?.message||error));
  }finally{button.disabled=false;button.textContent=old;}
 });
-$("fundamentals-refresh")?.addEventListener("click",()=>loadFundamentals(selectedSymbol(),true));
 const AUTO_SYNC_MS=6*60*1000;
 setInterval(()=>{
   if(!currentSession||document.visibilityState!=="visible")return;
