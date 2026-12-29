@@ -3090,7 +3090,12 @@ async function toggleZentrixVelaPreview(force = null) {
     await zentrixVelaPreview.chart.historyComplete();
     const loaded=zentrixVelaBarsCache.get(symbol+"|"+activeTf);
     if(!loaded?.result?.closedCandles?.length)throw new Error("Vela workspace initialized, but no validated BiQuote candle history was received.");
+    activeSnapshot=buildMarketDataSnapshot({symbol,timeframe:activeTf,provider:"BiQuote",providerSymbol:spec.symbol,quoteBasis:spec.quoteBasis,closedCandles:loaded.result.closedCandles,formingCandle:loaded.result.formingCandle,rejectedCount:loaded.result.rejected||0});
+    currentBars=activeSnapshot.closedCandles;
+    liveCandle=activeSnapshot.formingCandle;
+    mtfBarsCache[symbol+":"+activeTf]=currentBars.slice(-180);
     zentrixVelaPreviewActive = true;
+    runLocalAnalysisForActiveChart(false);
     connectZentrixVelaContextBridge();
     const drawingBridgeResult = syncZentrixDrawingsToVela();
     if (!drawingBridgeResult.ok) throw new Error(drawingBridgeResult.reason || "ZENTRIX drawing bridge did not initialize.");
