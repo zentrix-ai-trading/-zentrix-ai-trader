@@ -3285,17 +3285,25 @@ async function loadZentrixVelaMarket(chart,symbol,timeframe){
   const velaTimeframe=velaTimeframes[timeframe];
   if(!velaTimeframe)throw new Error("Unsupported Vela timeframe: "+timeframe);
   for(const candidate of candidates){
-    try{
-      await chart.setMarket({symbol:candidate.key+":"+candidate.providerSymbol,timeframe:velaTimeframe});
-      await chart.historyComplete();
-      const cached=zentrixVelaBarsCache.get(symbol+"|"+timeframe);
-      if(cached?.result?.provider!==candidate.provider||cached?.result?.providerSymbol!==candidate.providerSymbol)throw new Error(candidate.provider+" history completed but the cached snapshot belongs to a different provider or symbol.");
-      if((cached?.result?.closedCandles?.length||0)<20)throw new Error(candidate.provider+" history completed with only "+(cached?.result?.closedCandles?.length||0)+" validated candles; at least 20 are required.");
-      return {...candidate,cached};
-    }catch(error){
-      failures.push(candidate.provider+" ("+candidate.role+"): "+(error?.message||String(error)));
-      console.warn("[ZENTRIX Vela provider route]",symbol,timeframe,candidate.provider,"failed",error);
+    let candidateError=null;
+    for(let attempt=0;attempt<2;attempt++){
+      try{
+        await chart.setMarket({symbol:candidate.key+":"+candidate.providerSymbol,timeframe:velaTimeframe});
+        await chart.historyComplete();
+        const cached=zentrixVelaBarsCache.get(symbol+"|"+timeframe);
+        if(cached?.result?.provider!==candidate.provider||cached?.result?.providerSymbol!==candidate.providerSymbol)throw new Error(candidate.provider+" history completed but the cached snapshot belongs to a different provider or symbol.");
+        if((cached?.result?.closedCandles?.length||0)<20)throw new Error(candidate.provider+" history completed with only "+(cached?.result?.closedCandles?.length||0)+" validated candles; at least 20 are required.");
+        return {...candidate,cached};
+      }catch(error){
+        candidateError=error;
+        const message=error?.message||String(error);
+        const transient=/network|timeout|temporar|429|502|503|504|fetch failed|connection reset|socket/i.test(message);
+        if(attempt===0&&transient){await new Promise(resolve=>setTimeout(resolve,300));continue;}
+        break;
+      }
     }
+    failures.push(candidate.provider+" ("+candidate.role+"): "+(candidateError?.message||String(candidateError)));
+    console.warn("[ZENTRIX Vela provider route]",symbol,timeframe,candidate.provider,"failed",candidateError);
   }
   throw new Error("No configured provider returned validated "+symbol+" "+timeframe+" candles. "+failures.join(" | "));
 }
