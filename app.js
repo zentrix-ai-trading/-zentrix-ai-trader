@@ -1556,6 +1556,14 @@ async function loadChart(){
 async function syncMarket(symbol,reason="manual",timeframe=null){
   if(!currentSession)return;
   const route=resolveProviderRoute(symbol);
+  if(zentrixVelaPreviewActive){
+    if(symbol!==selectedSymbol())return {ok:false,error:"Selected symbol changed before Vela refresh."};
+    const result=await syncZentrixVelaMarket();
+    if(!result?.ok)return null;
+    lastSyncAt=Date.now();
+    if(reason==="manual")addMessage("assistant","MARKET DATA","Refreshed "+symbol+" "+result.timeframe+" through Vela's configured "+result.provider+" route ("+result.role+"). Provider and quote basis remain consistent with the chart.");
+    return {ok:true,symbol,timeframe:result.timeframe,provider:result.provider,timeframes:[result.timeframe],vela:true};
+  }
   if(route?.primaryProvider==="BiQuote"&&route?.biQuoteSymbol){
     activeChartProvider="BiQuote";
     if(reason!=="analysis"){await loadChart();connectLiveMarketStream();}
