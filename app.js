@@ -244,7 +244,8 @@ function buildConversationChartContext(symbol){
  const targetSymbol=mcSnap?.symbol||symbol;
  const targetTf=mcSnap?.timeframe||activeTf;
  const targetRoute=resolveProviderRoute(targetSymbol);
- const velaEntry=zentrixVelaPreviewActive?zentrixVelaBarsCache.get(targetSymbol+"|"+targetTf):null;
+ const velaEntryRaw=zentrixVelaPreviewActive?zentrixVelaBarsCache.get(targetSymbol+"|"+targetTf):null;
+ const velaEntry=velaEntryRaw?.result?.provider===activeChartProvider?velaEntryRaw:null;
  const velaFresh=Boolean(velaEntry?.result?.ok&&Date.now()-velaEntry.storedAt<=Math.max(120000,tfMaxAgeMs[targetTf]||120000));
  const velaCandidate=resolveZentrixVelaProviderCandidates(targetSymbol).find(item=>item.provider===(velaEntry?.result?.provider||activeChartProvider))||resolveZentrixVelaProviderCandidates(targetSymbol)[0]||null;
  const velaProvider=velaEntry?.result?.provider||velaCandidate?.provider||"unavailable";
@@ -3242,6 +3243,7 @@ async function loadZentrixVelaMarket(chart,symbol,timeframe){
       await chart.setMarket({symbol:candidate.key+":"+candidate.providerSymbol,timeframe:velaTimeframe});
       await chart.historyComplete();
       const cached=zentrixVelaBarsCache.get(symbol+"|"+timeframe);
+      if(cached?.result?.provider!==candidate.provider||cached?.result?.providerSymbol!==candidate.providerSymbol)throw new Error(candidate.provider+" history completed but the cached snapshot belongs to a different provider or symbol.");
       if((cached?.result?.closedCandles?.length||0)<20)throw new Error(candidate.provider+" history completed with only "+(cached?.result?.closedCandles?.length||0)+" validated candles; at least 20 are required.");
       return {...candidate,cached};
     }catch(error){
