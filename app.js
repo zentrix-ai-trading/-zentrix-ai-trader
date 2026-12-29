@@ -848,11 +848,12 @@ function applyLiveTick(tick){
 }
 function updateCandleClockProvider(){
  const el=$("candle-clock-price");if(!el)return;
+ if(zentrixVelaRequired&&zentrixVelaPreviewActive){el.textContent="";return;}
  const price=Number(candleSeries?.data?.().at(-1)?.close);
  el.textContent=Number.isFinite(price)?price.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:6}):"—";
 }
 function updateCandleClockAnchor(){
- const line=$("candle-clock-line");if(!line||!chart||!candleSeries||!barTimes.length){if(line)line.style.display="none";return;}
+ const line=$("candle-clock-line");if(zentrixVelaRequired&&zentrixVelaPreviewActive){if(line)line.style.display="none";return;}if(!line||!chart||!candleSeries||!barTimes.length){if(line)line.style.display="none";return;}
  const last=candleSeries.data().at(-1),price=Number(last?.close);
  const y=Number.isFinite(price)?candleSeries.priceToCoordinate(price):null;
  const plotWidth=chart.timeScale().width();
@@ -862,6 +863,7 @@ function updateCandleClockAnchor(){
 }
 function updateCandleCountdown(){
  const el=$("candle-countdown");if(!el)return;
+ if(zentrixVelaRequired&&zentrixVelaPreviewActive){el.textContent="";return;}
  const step=tfSeconds[activeTf]||60,now=(Date.now()+liveServerOffsetMs)/1000;
  const last=Number(barTimes.at(-1));
  if(!Number.isFinite(last)){el.textContent="--:--";return;}
@@ -3530,6 +3532,8 @@ async function performZentrixVelaPreviewStartup(force = null) {
       const renderer=zentrixVelaPreview.chart.renderer;
       if(renderer?.supports?.("countdown"))renderer.set("countdown",true);
       if(renderer?.supports?.("priceLabel"))renderer.set("priceLabel",true);
+      // Vela's own corrected clock drives its price-axis countdown. Do not run
+      // the legacy chart timer against a hidden, unrelated candle series.
       if(renderer?.supports?.("attribution"))renderer.set("attribution",false);
     }catch(error){console.warn("[ZENTRIX Vela native chart settings]",error);}
     try{
