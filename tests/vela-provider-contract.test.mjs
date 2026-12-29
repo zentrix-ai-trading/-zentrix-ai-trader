@@ -43,6 +43,12 @@ test("Vela startup and market switches wait for history and require validated ba
   assert.match(app,/cached\?\.result\?\.provider!==candidate\.provider\|\|cached\?\.result\?\.providerSymbol!==candidate\.providerSymbol/);
   assert.match(app,/velaEntryRaw\?\.result\?\.provider===activeChartProvider/);
   assert.match(app,/NO VERIFIED PROVIDER DATA/);
+  assert.match(app,/let zentrixVelaRequired = true/);
+  assert.match(app,/if\(zentrixVelaRequired\)\{/);
+  assert.match(app,/if\(zentrixVelaRequired\)return/);
+  assert.match(app,/zentrixVelaRequired\|\|!row/);
+  assert.match(app,/let zentrixVelaStartupPromise=null/);
+
 
 });
 
