@@ -42,6 +42,11 @@ test("Vela startup and market switches wait for history and require validated ba
   assert.match(app,/zentrixVelaBarsCache\.delete\(symbol\+"\|"+timeframe\)/);
   assert.match(app,/cached\?\.result\?\.provider!==candidate\.provider\|\|cached\?\.result\?\.providerSymbol!==candidate\.providerSymbol/);
   assert.match(app,/velaEntryRaw\?\.result\?\.provider===activeChartProvider/);
+  assert.match(app,/const targetSymbol=zentrixVelaRequired\?selectedSymbol\(\)/);
+  assert.match(app,/const snap=zentrixVelaRequired/);
+  assert.match(app,/zentrixVelaRequired\?NaN:Number/);
+  assert.match(app,/function calcChartPrice\(\)\{if\(zentrixVelaRequired&&\(!zentrixVelaPreviewActive/);
+
   assert.match(app,/NO VERIFIED PROVIDER DATA/);
   assert.match(app,/let zentrixVelaRequired = true/);
   assert.match(app,/if\(zentrixVelaRequired\)\{/);
