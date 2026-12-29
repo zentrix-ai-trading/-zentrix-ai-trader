@@ -3254,7 +3254,7 @@ async function loadZentrixVelaMarket(chart,symbol,timeframe){
 async function syncZentrixVelaMarket() {
   if(!zentrixVelaPreviewActive)return {ok:true,skipped:true};
   const chart=zentrixVelaChart(),symbol=selectedSymbol(),timeframe=activeTf,velaHost=$("vela-chart-host");
-  if(velaHost)velaHost.hidden=false;
+  if(velaHost){velaHost.hidden=false;velaHost.style.visibility="hidden";}
   if(!chart?.setMarket){const reason="Vela chart is not ready for a market switch.";const status=$("vela-preview-status");if(status)status.textContent=reason;return {ok:false,reason};}
   const generation=++zentrixVelaMarketChangeGeneration,status=$("vela-preview-status");
   liveCandle=null;liveLastTickAt=0;
@@ -3271,6 +3271,7 @@ async function syncZentrixVelaMarket() {
     zentrixVelaCursorState=null;zentrixVelaViewportState=null;connectZentrixVelaContextBridge();
     const drawings=syncZentrixDrawingsToVela();
     if(!drawings.ok)throw new Error(drawings.reason||"Drawing sync failed after market switch.");
+    if(velaHost)velaHost.style.visibility="visible";
     $("chart-symbol").textContent=symbol+" · "+result.providerSymbol;
     $("chart-meta").textContent=tfLabels[timeframe]+" · "+result.provider+" · "+activeSnapshot.barCount+" candles";
     $("chart-time").textContent=result.provider.toUpperCase()+" · "+symbol+" · "+timeframe;
