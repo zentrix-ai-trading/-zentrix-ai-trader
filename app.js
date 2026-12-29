@@ -3334,7 +3334,7 @@ async function syncZentrixVelaMarket() {
     if(!drawings.ok)throw new Error(drawings.reason||"Drawing sync failed after market switch.");
     if(velaHost)velaHost.style.visibility="visible";
     $("chart-symbol").textContent=symbol+" · "+result.providerSymbol;
-    $("chart-price").textContent=Number(activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
+    $("chart-price").textContent=Number(activeSnapshot.formingCandle?.close??activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
     $("chart-meta").textContent=tfLabels[timeframe]+" · "+result.provider+" · "+activeSnapshot.barCount+" candles";
     $("chart-time").textContent=result.provider.toUpperCase()+" · "+symbol+" · "+timeframe;
     $("feed-pill").textContent=result.provider.toUpperCase()+" · "+(activeSnapshot.isFresh?"FRESH":"STALE");
@@ -3432,7 +3432,7 @@ async function performZentrixVelaPreviewStartup(force = null) {
     legacyHost.hidden=true;$("multi-chart-grid")?.classList.add("hidden");
     document.querySelector(".chart-panel")?.classList.add("vela-active");
     $("chart-symbol").textContent=symbol+" · "+result.providerSymbol;
-    $("chart-price").textContent=Number(activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
+    $("chart-price").textContent=Number(activeSnapshot.formingCandle?.close??activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
     $("chart-meta").textContent=tfLabels[activeTf]+" · "+result.provider+" · "+activeSnapshot.barCount+" validated candles";
     $("chart-time").textContent=result.provider.toUpperCase()+" · "+symbol+" · "+activeTf;
     $("feed-pill").textContent=result.provider.toUpperCase()+" · "+(activeSnapshot.isFresh?"FRESH":"STALE");
