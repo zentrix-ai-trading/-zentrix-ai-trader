@@ -3529,6 +3529,7 @@ async function performZentrixVelaPreviewStartup(force = null) {
     if(!drawings.ok)throw new Error(drawings.reason||"ZENTRIX drawing bridge did not initialize.");
     legacyHost.hidden=true;$("multi-chart-grid")?.classList.add("hidden");
     document.querySelector(".chart-panel")?.classList.add("vela-active");
+    $("workspace")?.classList.add("vela-active");
     $("chart-symbol").textContent=symbol+" · "+result.providerSymbol;
     $("chart-price").textContent=Number(activeSnapshot.formingCandle?.close??activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
     $("chart-meta").textContent=tfLabels[activeTf]+" · "+result.provider+" · "+activeSnapshot.barCount+" validated candles";
