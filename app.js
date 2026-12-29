@@ -3402,7 +3402,7 @@ async function syncZentrixVelaMarket() {
   zentrixVelaBarsCache.delete(symbol+"|"+timeframe);
   subscribeMarketData();
   updateAIContextPill();
-  if(velaHost){velaHost.hidden=false;velaHost.style.visibility="hidden";}
+  if(velaHost){velaHost.hidden=false;velaHost.style.visibility="hidden";velaHost.setAttribute("data-zentrix-loading","true");}
   if(!chart?.setMarket){const reason="Vela chart is not ready for a market switch.";const status=$("vela-preview-status");if(status)status.textContent=reason;return {ok:false,reason};}
   const generation=++zentrixVelaMarketChangeGeneration,status=$("vela-preview-status");
   liveCandle=null;liveLastTickAt=0;
@@ -3419,7 +3419,7 @@ async function syncZentrixVelaMarket() {
     zentrixVelaCursorState=null;zentrixVelaViewportState=null;connectZentrixVelaContextBridge();
     const drawings=syncZentrixDrawingsToVela();
     if(!drawings.ok)throw new Error(drawings.reason||"Drawing sync failed after market switch.");
-    if(velaHost)velaHost.style.visibility="visible";
+    if(velaHost){velaHost.style.visibility="visible";velaHost.removeAttribute("data-zentrix-loading");}
     $("chart-symbol").textContent=symbol;
     $("chart-price").textContent=Number(activeSnapshot.formingCandle?.close??activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
     $("chart-meta").textContent="ZENTRIX · "+tfLabels[timeframe]+" · "+activeSnapshot.barCount+" validated candles";
@@ -3437,7 +3437,7 @@ async function syncZentrixVelaMarket() {
     if(generation===zentrixVelaMarketChangeGeneration){
       closeLiveMarketStream(false);
       activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;
-      if(velaHost)velaHost.hidden=true;
+      if(velaHost){velaHost.hidden=true;velaHost.removeAttribute("data-zentrix-loading");}
       const message=error?.message||String(error);
       $("chart-symbol").textContent=symbol;$("chart-price").textContent="—";
       $("chart-meta").textContent=tfLabels[timeframe]+" · no verified provider data";
@@ -3559,6 +3559,7 @@ async function performZentrixVelaPreviewStartup(force = null) {
     zentrixVelaPreview=new VelaWorkspace("#vela-chart-host",{
       layout:false,symbol:candidates[0].key+":"+candidates[0].providerSymbol,timeframe,bars:500,live:true,
       theme:"dark",timezone:"Asia/Kolkata",timeframes:["1m","5m","15m","30m","1h","4h","1d"],
+      topbar:{left:["timeframes","style","undo-redo"]},symbolMenuFromKey:false,
       persist:false,providers:createZentrixVelaProviders()
     });
     await zentrixVelaPreview.chart.ready();
