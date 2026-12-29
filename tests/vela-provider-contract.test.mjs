@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { resolveProviderRoute } from "../provider-router.js";
+import { resolveBiQuoteSymbol } from "../biquote-adapter.js";
 
 const app=readFileSync(new URL("../app.js",import.meta.url),"utf8");
 
@@ -51,4 +54,106 @@ test("AI multi-timeframe analysis uses only the Vela-selected provider",()=>{
 
 test("market analysis stays blocked until Vela has a verified provider-routed snapshot",()=>{
   assert.match(app,/if\(marketMode&&!zentrixVelaPreviewActive\)\{throw new Error\("Market analysis is blocked because Vela has not loaded a verified snapshot from the configured provider route/);
+});
+
+
+
+function makeVelaAdapterHarness({siftingRows=[]}={}) {
+  const sourceStart=app.indexOf("function resolveZentrixVelaProviderCandidates(symbol) {");
+  const sourceEnd=app.indexOf("async function syncZentrixVelaMarket()",sourceStart);
+  assert.ok(sourceStart>=0&&sourceEnd>sourceStart,"Vela adapter source block must exist");
+  const filters=[];
+  const query=()=>{
+    const builder={
+      select(){return this;},
+      eq(){return this;},
+      filter(...args){filters.push(args);return this;},
+      order(){return this;},
+      limit(){return Promise.resolve({data:siftingRows,error:null});}
+    };
+    return builder;
+  };
+  const makeBars=()=>[{
+    time:Math.floor(Date.now()/1000)-600,
+    open:100,high:102,low:99,close:101,closed:true
+  }];
+  const context={
+    resolveProviderRoute,
+    resolveBiQuoteSymbol,
+    document:{querySelectorAll:()=>["XAUUSD","BTCUSD","US100","NASDAQ"].map(value=>({value}))},
+    supabase:{
+      from:()=>query(),
+      functions:{invoke:async()=>({data:{ok:false,error:"SiftingIO sync unavailable in test"},error:null})}
+    },
+    validateClosedCandles:(rows)=>({
+      bars:rows.map(row=>({
+        time:Math.floor(new Date(row.observed_at).getTime()/1000),
+        open:Number(row.open_price),high:Number(row.high_price),
+        low:Number(row.low_price),close:Number(row.close_price),closed:true
+      })),
+      rejected:[],duplicatesRemoved:0
+    }),
+    fetchBiQuoteCandles:async symbol=>({
+      ok:true,provider:"BiQuote",providerSymbol:resolveBiQuoteSymbol(symbol)?.symbol||symbol,
+      quoteBasis:resolveBiQuoteSymbol(symbol)?.quoteBasis||"BiQuote test reference",
+      closedCandles:makeBars(),formingCandle:null,rejected:0
+    }),
+    fetchBinanceCandles:async symbol=>({
+      ok:true,provider:"Binance",providerSymbol:symbol==="BTCUSD"?"BTCUSDT":symbol,
+      quoteBasis:"Binance USDT spot reference",closedCandles:makeBars(),formingCandle:null,rejected:0
+    }),
+    zentrixVelaBarsCache:new Map(),
+    zentrixVelaPreviewActive:false,
+    selectedSymbol:()=>"XAUUSD",
+    activeTf:"1m",
+    activeChartProvider:"SiftingIO",
+    console
+  };
+  runInNewContext(app.slice(sourceStart,sourceEnd),context);
+  return {context,filters};
+}
+
+test("actual Vela adapters expose bare tickers and preserve provider-specific history",async()=>{
+  const row={observed_at:new Date(Date.now()-600000).toISOString(),open_price:100,high_price:102,low_price:99,close_price:101};
+  const {context,filters}=makeVelaAdapterHarness({siftingRows:[row]});
+  const providers=context.createZentrixVelaProviders();
+  const siftingSymbols=Array.from(await providers.siftingio().listSymbols(),item=>item.ticker);
+  const biQuoteSymbols=Array.from(await providers.biquote().listSymbols(),item=>item.ticker);
+  const binanceSymbols=Array.from(await providers.binance().listSymbols(),item=>item.ticker);
+  assert.ok(siftingSymbols.includes("XAUUSD"));
+  assert.ok(biQuoteSymbols.includes("USTEC"));
+  assert.ok(binanceSymbols.includes("BTCUSDT"));
+  const bars=await providers.siftingio().getBars("XAUUSD","1",{});
+  assert.equal(bars.length,1);
+  assert.equal(bars[0].time,Math.floor(new Date(row.observed_at).getTime()/1000)*1000);
+  assert.deepEqual(filters[0],["raw_metadata->>provider_name","eq","SiftingIO"]);
+  assert.equal(context.zentrixVelaBarsCache.get("XAUUSD|1m").result.provider,"SiftingIO");
+  await assert.rejects(()=>providers.siftingio().getBars("biquote:XAUUSD","1",{}),/provider namespace mismatch/);
+});
+
+test("Vela explicitly falls back to BiQuote only after SiftingIO history fails",async()=>{
+  const {context}=makeVelaAdapterHarness({siftingRows:[]});
+  const providers=context.createZentrixVelaProviders();
+  const calls=[];
+  const chart={
+    async setMarket({symbol,timeframe}){
+      calls.push({symbol,timeframe});
+      const [provider,ticker]=symbol.split(":");
+      await providers[provider]().getBars(ticker,timeframe,{});
+    },
+    async historyComplete(){}
+  };
+  const selected=await context.loadZentrixVelaMarket(chart,"XAUUSD","1m");
+  assert.equal(selected.provider,"BiQuote");
+  assert.equal(selected.role,"explicit fallback");
+  assert.deepEqual(calls.map(call=>call.symbol),["siftingio:XAUUSD","biquote:XAUUSD"]);
+  assert.deepEqual(calls.map(call=>call.timeframe),["1","1"]);
+  assert.equal(selected.cached.result.quoteBasis,resolveBiQuoteSymbol("XAUUSD").quoteBasis);
+});
+
+test("Vela keeps crypto on Binance first and never invents a Nasdaq Composite mapping",()=>{
+  const {context}=makeVelaAdapterHarness();
+  const crypto=Array.from(context.resolveZentrixVelaProviderCandidates("BTCUSD"),item=>[item.provider,item.providerSymbol,item.role]);
+  assert.deepEqual(crypto,[["Binance","BTCUSDT","primary"],["BiQuote","BTCUSD","explicit fallback"]]);
+  assert.equal(context.resolveZentrixVelaProviderCandidates("NASDAQ").length,0);
 });
