@@ -12,8 +12,7 @@ test("legacy fundamentals endpoint is retired and cannot call SiftingIO",()=>{
   assert.doesNotMatch(functionSource,/SIFTINGIO_API_KEY|sifting\.io|SiftingIO/);
 });
 
-test("workspace does not invoke the retired fundamentals endpoint",()=>{
-  assert.doesNotMatch(appSource,/supabase\.functions\.invoke\("zentrix-fundamentals"/);
-  assert.match(appSource,/async function loadFundamentals\(\)[\s\S]*?fundamentals-panel[\s\S]*?classList\.add\("hidden"\)/);
-  assert.ok(htmlSource.includes('id="fundamentals-panel"'));
+test("workspace does not expose or invoke a non-BiQuote fundamentals feed",()=>{
+  assert.doesNotMatch(appSource,/zentrix-fundamentals|loadFundamentals|SiftingIO|siftingio/);
+  assert.doesNotMatch(htmlSource,/fundamentals-panel|SiftingIO|siftingio/);
 });
