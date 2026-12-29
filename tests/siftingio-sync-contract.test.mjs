@@ -6,13 +6,13 @@ import { resolveProviderRoute } from "../provider-router.js";
 const syncSource=readFileSync(new URL("../supabase/functions/zentrix-price-sync/index.ts",import.meta.url),"utf8");
 const streamSource=readFileSync(new URL("../supabase/functions/zentrix-live-stream/index.ts",import.meta.url),"utf8");
 const fundamentalsSource=readFileSync(new URL("../supabase/functions/zentrix-fundamentals/index.ts",import.meta.url),"utf8");
+const statusSource=readFileSync(new URL("../supabase/functions/zentrix-status/index.ts",import.meta.url),"utf8");
 const analyzeSource=readFileSync(new URL("../supabase/functions/zentrix-analyze/index.ts",import.meta.url),"utf8");
 const appSource=readFileSync(new URL("../app.js",import.meta.url),"utf8");
 const cloudScanSource=readFileSync(new URL("../supabase/functions/zentrix-cloud-scan/index.ts",import.meta.url),"utf8");
-const analyzeSource=readFileSync(new URL("../supabase/functions/zentrix-analyze/index.ts",import.meta.url),"utf8");
 
 test("legacy SiftingIO market-data endpoints are retired",()=>{
-  for(const source of [syncSource,streamSource,fundamentalsSource]){
+  for(const source of [syncSource,streamSource,fundamentalsSource,statusSource]){
     assert.match(source,/status: 410/);
     assert.match(source,/retired: true/);
     assert.doesNotMatch(source,/SIFTINGIO_API_KEY|sifting\.io|SiftingIO/);
