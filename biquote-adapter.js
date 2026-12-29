@@ -64,13 +64,13 @@ export async function fetchBiQuoteCandles(internalSymbol, timeframe = "1m", limi
   const safeLimit = Math.max(20, Math.min(1000, Number(limit) || 350));
   const url = BIQUOTE_BASE + "/api/" + encodeURIComponent(spec.symbol) + "/ohlc?interval=" + encodeURIComponent(timeframe) + "&limit=" + safeLimit;
   let response = null, payload = null, lastError = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      response = await fetch(url, { signal:AbortSignal.timeout(12000), headers:{ Accept:"application/json" } });
+      response = await fetch(url, { signal:AbortSignal.timeout(8000), headers:{ Accept:"application/json" } });
       if (response.status === 429 || [500,502,503,504].includes(response.status)) {
         const detail = await response.clone().json().catch(()=>null);
         lastError = String(detail?.message || detail?.error || "BiQuote temporary HTTP "+response.status);
-        if (attempt < 2) { await new Promise(resolve=>setTimeout(resolve,250*(attempt+1))); continue; }
+        if (attempt < 1) { await new Promise(resolve=>setTimeout(resolve,200)); continue; }
       }
       payload = await response.json().catch(()=>null);
       break;
@@ -80,7 +80,7 @@ export async function fetchBiQuoteCandles(internalSymbol, timeframe = "1m", limi
     }
   }
   if (!response) return { ok:false, provider:"BiQuote", providerSymbol:spec.symbol,
-    error:"BiQuote candle request failed after 3 attempts: "+(lastError||"network error") };
+    error:"BiQuote candle request failed after 2 attempts: "+(lastError||"network error") };
   if (!response.ok) return { ok:false, provider:"BiQuote", providerSymbol:spec.symbol, httpStatus:response.status,
     error:String(payload?.message || payload?.error || "BiQuote OHLC HTTP " + response.status).slice(0,220) };
   const normalized = normalizeBiQuoteBars(payload,timeframe);
