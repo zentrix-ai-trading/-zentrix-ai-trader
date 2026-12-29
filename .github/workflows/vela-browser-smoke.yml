@@ -1,7 +1,7 @@
-name: Vela BiQuote browser smoke
+name: Vela BiQuote-only browser smoke
 on:
   push:
-    branches: [zentrix/vela-biquote-lab-2026-12-29, zentrix/vela-main-integration-2026-12-29]
+    branches: [zentrix/vela-biQuote-only-2026-12-29]
 permissions:
   contents: read
 jobs:
