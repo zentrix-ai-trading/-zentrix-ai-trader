@@ -34,6 +34,11 @@ test("Vela startup and market switches wait for history and require validated ba
   assert.match(app,/await chart\.historyComplete\(\)/);
   assert.match(app,/await chart\.setMarket\(\{symbol:candidate\.key\+":"\+candidate\.providerSymbol,timeframe:velaTimeframe\}\)/);
   assert.match(app,/history completed with only .* validated candles; at least 20 are required/);
+  assert.match(app,/if\(syncInFlight\)\{[\s\S]{0,160}await syncInFlight/);
+  assert.match(app,/Vela refresh was superseded by a newer market or timeframe selection/);
+  assert.match(app,/velaHost\.style\.visibility="hidden"/);
+  assert.match(app,/NO VERIFIED PROVIDER DATA/);
+
 });
 
 test("live ticks can be ingested while Vela is active without requiring the hidden legacy series",()=>{
