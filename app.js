@@ -3293,7 +3293,7 @@ async function loadZentrixVelaMarket(chart,symbol,timeframe){
         const cached=zentrixVelaBarsCache.get(symbol+"|"+timeframe);
         if(cached?.result?.provider!==candidate.provider||cached?.result?.providerSymbol!==candidate.providerSymbol)throw new Error(candidate.provider+" history completed but the cached snapshot belongs to a different provider or symbol.");
         if((cached?.result?.closedCandles?.length||0)<20)throw new Error(candidate.provider+" history completed with only "+(cached?.result?.closedCandles?.length||0)+" validated candles; at least 20 are required.");
-        return {...candidate,cached};
+        return {...candidate,cached,failures:[...failures]};
       }catch(error){
         candidateError=error;
         const message=error?.message||String(error);
@@ -3343,7 +3343,8 @@ async function syncZentrixVelaMarket() {
     $("feed-detail").textContent=result.quoteBasis+". Vela live polling is active; a fresh provider response is required before the feed is described as live.";
     updateAIContextPill();
     void connectLiveMarketStream();
-    if(status)status.textContent="VELA · "+symbol+" · "+timeframe+" · "+result.provider+" ("+selected.role+") · "+activeSnapshot.barCount+" validated candles.";
+    const routeDiagnostics=selected.failures?.length?" · Primary provider diagnostics: "+selected.failures.join(" | "):"";
+    if(status)status.textContent="VELA · "+symbol+" · "+timeframe+" · "+result.provider+" ("+selected.role+") · "+activeSnapshot.barCount+" validated candles."+routeDiagnostics;
     return {ok:true,symbol,timeframe,provider:result.provider,role:selected.role,bars:activeSnapshot.barCount,drawings};
   }catch(error){
     if(generation===zentrixVelaMarketChangeGeneration){
@@ -3440,7 +3441,8 @@ async function performZentrixVelaPreviewStartup(force = null) {
     $("feed-detail").textContent=result.quoteBasis+". Vela live polling is active; the feed is called live only after a fresh provider response.";
     setZentrixVelaPreviewControls(false);
     button.setAttribute("aria-pressed","true");button.textContent="Vela active";button.hidden=true;
-    if(status){status.hidden=false;status.textContent="VELA · "+symbol+" · "+activeTf+" · "+result.provider+" ("+selected.role+") · "+activeSnapshot.barCount+" validated candles.";}
+    const routeDiagnostics=selected.failures?.length?" · Primary provider diagnostics: "+selected.failures.join(" | "):"";
+    if(status){status.hidden=false;status.textContent="VELA · "+symbol+" · "+activeTf+" · "+result.provider+" ("+selected.role+") · "+activeSnapshot.barCount+" validated candles."+routeDiagnostics;}
     updateAIContextPill();
     void connectLiveMarketStream();
     return {ok:true,symbol,timeframe:activeTf,provider:result.provider,role:selected.role,bars:activeSnapshot.barCount};
