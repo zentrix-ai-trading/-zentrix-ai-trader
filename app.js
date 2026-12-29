@@ -254,9 +254,9 @@ function buildConversationChartContext(symbol){
  }):null;
  const snap=mcSnap?.snapshot
   ||(zentrixVelaPreviewActive?(velaSnapshot||buildMarketDataSnapshot({
-   symbol:targetSymbol,timeframe:targetTf,provider:resolveProviderRoute(targetSymbol)?.primaryProvider||"unavailable",
-   providerSymbol:targetSymbol,
-   quoteBasis:resolveProviderRoute(targetSymbol)?.quoteBasis||"primary feed unavailable",
+   symbol:targetSymbol,timeframe:targetTf,provider:"BiQuote",
+   providerSymbol:resolveBiQuoteSymbol(targetSymbol)?.symbol||targetSymbol,
+   quoteBasis:resolveBiQuoteSymbol(targetSymbol)?.quoteBasis||"BiQuote data unavailable",
    closedCandles:[],formingCandle:null
   })):null)
   ||(activeSnapshot&&activeSnapshot.symbol===targetSymbol&&activeSnapshot.timeframe===targetTf?activeSnapshot:null)
@@ -809,7 +809,7 @@ function updateCandleCountdown(){
 }
 setInterval(updateCandleCountdown,1000);
 
-function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChart();initChatHistory().then(async()=>{const result=await toggleZentrixVelaPreview(true);if(!result?.ok&&!zentrixVelaPreviewActive){const status=$("vela-preview-status");if(status){status.hidden=false;status.textContent="VELA UNAVAILABLE · "+(result?.reason||"Chart startup failed. Legacy chart is intentionally not shown.");}throw new Error(result?.reason||"Vela did not become active.");}if(zentrixVelaPreviewActive){updateAIContextPill();return result;}throw new Error("Vela did not become active; refusing to present the legacy chart as Vela.");}).catch(error=>{console.error("[ZENTRIX workspace startup]",error);const status=$("vela-preview-status");if(status){status.hidden=false;status.textContent="VELA STARTUP BLOCKED · "+(error?.message||String(error));}});}
+function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChatHistory().then(async()=>{const result=await toggleZentrixVelaPreview(true);if(!result?.ok&&!zentrixVelaPreviewActive){const status=$("vela-preview-status");if(status){status.hidden=false;status.textContent="VELA UNAVAILABLE · "+(result?.reason||"Chart startup failed. Legacy chart is intentionally not shown.");}throw new Error(result?.reason||"Vela did not become active.");}if(zentrixVelaPreviewActive){updateAIContextPill();return result;}throw new Error("Vela did not become active; refusing to present the legacy chart as Vela.");}).catch(error=>{console.error("[ZENTRIX workspace startup]",error);const status=$("vela-preview-status");if(status){status.hidden=false;status.textContent="VELA STARTUP BLOCKED · "+(error?.message||String(error));}});}
 
 
 $("auth-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;busy=true;$("auth-submit").disabled=true;try{const email=$("email").value.trim(),password=$("password").value;const r=await supabase.auth.signInWithPassword({email,password});if(r.error)throw r.error;showWorkspace(r.data.session);}catch(err){authMessage(err.message||"Authentication failed.",true);}finally{busy=false;$("auth-submit").disabled=false;$("auth-submit").textContent="Sign in";}});
@@ -3083,7 +3083,7 @@ async function toggleZentrixVelaPreview(force = null) {
     velaHost.hidden = false;
     zentrixVelaPreview = new VelaWorkspace("#vela-chart-host", {
       layout:false, symbol:"biquote:"+spec.symbol, timeframe, bars:500, live:true,
-      theme:"dark", persist:true, providers:{biquote:()=>provider}
+      theme:"dark", persist:false, providers:{biquote:()=>provider}
     });
     await zentrixVelaPreview.chart.ready();
     try { zentrixVelaPreview.chart.renderer?.set?.("attribution", false); } catch (attributionError) { console.warn("[ZENTRIX chart attribution] using built-in mark:", attributionError); }
