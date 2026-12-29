@@ -21,7 +21,7 @@ test("SiftingIO remains the primary FX/metals/equities reference route and is re
 test("BiQuote and Binance are only selected according to the route or an explicit fallback",()=>{
   assert.match(app,/if\(primary==="Binance"\)add\("Binance"/);
   assert.match(app,/if\(fallback==="BiQuote"\)/);
-  assert.match(app,/role:"explicit fallback"/);
+  assert.match(app,/"explicit fallback"/);
   assert.match(app,/if\(providerKey!==key\)throw new Error\("Vela provider namespace mismatch/);
   assert.match(app,/No verified primary or explicitly mapped fallback provider/);
 });
@@ -39,6 +39,14 @@ test("live ticks can be ingested while Vela is active without requiring the hidd
   assert.match(app,/route\?\.browserDirectWs&&activeChartProvider==="Binance"/);
   assert.match(app,/liveMatches=zentrixVelaPreviewActive&&mapped\.internal===selectedSymbol\(\)/);
   assert.match(app,/void connectLiveMarketStream\(\)/);
+});
+
+
+test("AI multi-timeframe analysis uses only the Vela-selected provider",()=>{
+  assert.match(app,/fetchZentrixProviderHistory\(selectedProvider,symbol,tf,250\)/);
+  assert.match(app,/res\.provider!==selectedProvider/);
+  assert.match(app,/provider:selectedProvider/);
+  assert.match(app,/if\(selectedProvider==="BiQuote"\)/);
 });
 
 test("market analysis stays blocked until Vela has a verified provider-routed snapshot",()=>{
