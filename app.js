@@ -1760,55 +1760,12 @@ async function loadFeedStatus(){
   drawChartOverlays();
 }
 
-const SIFTINGIO_FUNDAMENTALS_SYMBOLS=new Set(["AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","AMD"]);
-async function loadFundamentals(symbol=selectedSymbol(),force=false){
+async function loadFundamentals(){
+  // BiQuote supplies market candles and quotes only. Do not invoke the retired
+  // SiftingIO fundamentals endpoint or imply that this data is available.
   const panel=$("fundamentals-panel");
-  if(!panel)return;
-  const route=resolveProviderRoute(symbol);
-  if(route?.assetClass!=="stocks"||!SIFTINGIO_FUNDAMENTALS_SYMBOLS.has(symbol)){panel.classList.add("hidden");return;}
-  panel.classList.remove("hidden");
-  const status=$("fundamentals-status"),content=$("fundamentals-content");
-  status.textContent="LOADING";status.className="pill warn";
-  content.innerHTML="<p class='muted-copy'>Loading company profile, reported ratios and recent SEC filings…</p>";
-  try{
-    const {data,error}=await supabase.functions.invoke("zentrix-fundamentals",{body:{symbol,force}});
-    if(error||!data?.ok)throw new Error(data?.detail||data?.error||error?.message||"Fundamentals unavailable");
-    if(selectedSymbol()!==symbol)return;
-    const sections=[["Company profile",data.profile],["Reported financial ratios",data.ratios],["Recent SEC filings",data.filings]];
-    content.innerHTML=sections.map(([title,value])=>{
-      const encoded=esc(JSON.stringify(value??{},null,2).slice(0,7000));
-      return "<details class='fundamental-section' open><summary>"+esc(title)+"</summary><pre>"+encoded+"</pre></details>";
-    }).join("")+"<p class='fundamentals-footnote'>Retrieved "+esc(new Date(data.retrieved_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}))+" IST · Source: SiftingIO · P/E, P/B and EV/EBITDA are not supplied by this ratios endpoint.</p>";
-    status.textContent="SIFTINGIO · "+symbol;status.className="pill good";
-  }catch(error){
-    if(selectedSymbol()!==symbol)return;
-    status.textContent="UNAVAILABLE";status.className="pill warn";
-    content.innerHTML="<p class='muted-copy'>"+esc(error?.message||"Could not load company fundamentals.")+"</p>";
-  }
+  if(panel)panel.classList.add("hidden");
 }
-
-
-/* One visible market picker only: searchable symbol picker above. */
-/* Native top-layer archive chooser; hidden select remains source of truth for existing history logic. */
-(function initChatArchivePicker(){
- const native=$("conversation-select");if(!native||native.dataset.archivePicker==="1")return;
- native.dataset.archivePicker="1";
- const trigger=document.createElement("button");trigger.type="button";trigger.className="archive-trigger";trigger.setAttribute("aria-haspopup","dialog");trigger.setAttribute("aria-expanded","false");
- const dialog=document.createElement("dialog");dialog.className="chat-archive-dialog";dialog.setAttribute("aria-label","Select saved conversation");
- const head=document.createElement("header");head.className="archive-head";head.innerHTML='<div><small>CHAT ARCHIVE</small><h3>Choose conversation</h3></div><button type="button" class="archive-close" aria-label="Close archive">×</button>';
- const list=document.createElement("div");list.className="archive-list";list.setAttribute("role","listbox");list.setAttribute("aria-label","Saved conversations");
- const close=()=>{dialog.classList.remove("open");if(dialog.open)dialog.close();trigger.setAttribute("aria-expanded","false");};
- const sync=()=>{const opt=native.selectedOptions[0];trigger.innerHTML='<small>CHAT ARCHIVE</small><strong>'+esc(opt?.textContent||"Select saved chat")+'</strong>';list.querySelectorAll(".archive-chat-choice").forEach(b=>{const active=b.dataset.value===native.value;b.classList.toggle("selected",active);b.setAttribute("aria-selected",String(active));});trigger.disabled=native.disabled;};
- const rebuild=()=>{list.replaceChildren();[...native.options].forEach(opt=>{const row=document.createElement("div");row.className="archive-row";row.setAttribute("role","option");row.dataset.value=opt.value;row.setAttribute("aria-selected",String(opt.value===native.value));const choose=document.createElement("button");choose.type="button";choose.className="archive-chat-choice";choose.dataset.value=opt.value;choose.setAttribute("aria-selected",String(opt.value===native.value));choose.textContent=opt.textContent||"Saved conversation";choose.addEventListener("click",()=>{native.value=opt.value;native.dispatchEvent(new Event("change",{bubbles:true}));sync();close();});const trash=document.createElement("button");trash.type="button";trash.className="archive-trash";trash.setAttribute("aria-label","Delete conversation "+(opt.textContent||"Saved conversation"));trash.title="Delete this conversation";trash.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg>';trash.addEventListener("click",async e=>{e.stopPropagation();try{const deleted=await deleteCurrentConversation(opt.value);if(deleted)rebuild();}catch(error){addMessage("assistant","CHAT HISTORY","The conversation could not be deleted: "+(error?.message||"Unknown error"));}});row.append(choose,trash);list.append(row);});sync();};
- trigger.addEventListener("click",()=>{if(native.disabled)return;rebuild();dialog.showModal();dialog.classList.add("open");trigger.setAttribute("aria-expanded","true");});
- dialog.addEventListener("click",e=>{if(e.target===dialog)close();});
- dialog.addEventListener("close",()=>{dialog.classList.remove("open");trigger.setAttribute("aria-expanded","false");});
- head.querySelector(".archive-close").addEventListener("click",close);
- native.addEventListener("change",sync);
- native.classList.add("archive-native");native.insertAdjacentElement("beforebegin",trigger);document.body.append(dialog);dialog.append(head,list);sync();
- const observer=new MutationObserver(rebuild);observer.observe(native,{childList:true,subtree:true,attributes:true});
-})();
-
 function updateSymbolPickerLabel(){const current=$("symbol-search-current");if(!current)return;const item=ZENTRIX_SYMBOL_CATALOG.find(x=>x.symbol===selectedSymbol());current.textContent=item?item.icon+" "+item.symbol+" · "+item.name:selectedSymbol();}
 $("symbol").addEventListener("change",async()=>{const symbol=selectedSymbol(),route=resolveProviderRoute(symbol);updateSymbolPickerLabel();updateChartInstrumentName();closeLiveMarketStream(true);chartHasData=false;latestAnalysis=null;localMtfAnalysis=null;activeSnapshot=null;pinnedCursor=null;$("cursor-hud")?.classList.remove("is-pinned");$("cursor-ask-btn")?.classList.add("hidden");if($("cursor-pin-btn"))$("cursor-pin-btn").textContent="Pin cursor";loadUserDrawings();calculatePosition();subscribeMarketData();if(multiChart?.isActive())multiChart.setAllSymbols(symbol);loadFundamentals(symbol);updateAIContextPill();scheduleChatSave();if(zentrixVelaRequired){const status=$("vela-preview-status");if(status){status.hidden=false;status.textContent="Switching chart and AI context to "+symbol+" · "+activeTf+"…";}const result=zentrixVelaPreviewActive?await syncZentrixVelaMarket():await toggleZentrixVelaPreview(true);if(!result?.ok){if(status)status.textContent="PAIR SWITCH FAILED · "+symbol+" · "+(result?.reason||"No verified provider data. Legacy chart fallback is disabled.");return result;}connectLiveMarketStream();return result;}const initialLoad=await loadChart();connectLiveMarketStream();if(!(route?.browserDirectRest&&route.primaryProvider==="Binance"))await syncMarket(symbol,"symbol-change",activeTf);return initialLoad;});
 $("chart-refresh").addEventListener("click",()=>{liveStreamBlocked=false;connectLiveMarketStream();if(multiChart?.isActive())multiChart.refreshAll();syncMarket(selectedSymbol(),"manual",activeTf);});
@@ -3232,7 +3189,7 @@ function bindZentrixVelaNativeMarketEvents(){
   const chart=zentrixVelaChart();
   if(!chart?.on)return;
   const timeframeMap={"1":"1m","5":"5m","15":"15m","30":"30m","30m":"30m","60":"1h","240":"4h","D":"1d","1D":"1d","1m":"1m","5m":"5m","15m":"15m","1h":"1h","4h":"4h","1d":"1d"};
-  const providerNames={siftingio:"SiftingIO",biquote:"BiQuote",binance:"Binance"};
+  const providerNames={biquote:"BiQuote"};
   zentrixVelaLoadStartOff=chart.on("load:start",event=>{
     const requested=timeframeMap[String(event?.timeframe||"")];
     if(!requested||requested===activeTf)return;
