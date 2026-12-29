@@ -3209,7 +3209,7 @@ function createZentrixVelaProviders() {
       const liveMatches=zentrixVelaPreviewActive&&mapped.internal===selectedSymbol()&&interval===activeTf&&activeChartProvider===providerLabel&&liveCandle&&liveCandle.time>=((result.closedCandles||[]).at(-1)?.time||0);
       const cachedResult={...result,provider:providerLabel,providerSymbol,closedCandles:result.closedCandles||[],formingCandle:liveMatches?{...liveCandle,partial:liveCandlePartial}:result.formingCandle||null};
       zentrixVelaBarsCache.set(mapped.internal+"|"+interval,{result:cachedResult,storedAt:Date.now()});
-      if(zentrixVelaPreviewActive&&mapped.internal===selectedSymbol()&&interval===activeTf){
+      if(zentrixVelaPreviewActive&&activeChartProvider===cachedResult.provider&&mapped.internal===selectedSymbol()&&interval===activeTf){
         activeChartProvider=cachedResult.provider;
         activeSnapshot=buildMarketDataSnapshot({symbol:mapped.internal,timeframe:interval,provider:cachedResult.provider,providerSymbol,quoteBasis:cachedResult.quoteBasis,closedCandles:cachedResult.closedCandles,formingCandle:cachedResult.formingCandle,rejectedCount:cachedResult.rejected||0});
         currentBars=activeSnapshot.closedCandles;liveCandle=activeSnapshot.formingCandle;
