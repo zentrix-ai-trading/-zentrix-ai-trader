@@ -53,5 +53,5 @@ test("scheduled scans cannot invoke legacy price-sync or SiftingIO analysis",()=
   assert.match(cloudScanSource,/same validated BiQuote snapshot used by Vela/);
   assert.match(analyzeSource,/if \(body\?\.mode === "market"\)/);
   assert.match(analyzeSource,/BIQUOTE_SNAPSHOT_REQUIRED/);
-  assert.match(analyzeSource,/status.*409/);
+  assert.match(analyzeSource,/\}, 409\);/);
 });
