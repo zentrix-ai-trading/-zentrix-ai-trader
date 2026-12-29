@@ -2112,7 +2112,7 @@ function isFeedProbePrompt(prompt){
 }
 async function runAnalysis(prompt){
   if(busy)return;busy=true;$("send-analysis").disabled=true;
-  const symbol=selectedSymbol();
+  const symbol=selectedSymbol(),requestedTimeframe=activeTf;
   const priorUserMessages=[...document.querySelectorAll(".chat-message.user .message-body")].map(el=>el.textContent.trim()).filter(Boolean);
   const priorMessages=priorUserMessages;
   const previousTradingIntent=[...priorMessages].reverse().find(text=>/\b(?:long|short)\b/i.test(text)&&/\b(?:go|enter|take|should|point|entry|position)\b/i.test(text));
@@ -2283,11 +2283,11 @@ async function runAnalysis(prompt){
        }else if(zentrixVelaPreviewActive){
          // Vela and analysis must consume the same BiQuote snapshot. Never refresh
          // SiftingIO behind a BiQuote chart and then compare unrelated prices.
-         const activeKey=symbol+"|"+activeTf;
+         const activeKey=symbol+"|"+requestedTimeframe;
          const activeEntry=zentrixVelaBarsCache.get(activeKey);
-         const maxAge=Math.max(120000,tfMaxAgeMs[activeTf]||120000);
+         const maxAge=Math.max(120000,tfMaxAgeMs[requestedTimeframe]||120000);
          if(!activeEntry?.result?.ok||!activeEntry.result.closedCandles?.length||Date.now()-activeEntry.storedAt>maxAge){
-           wait.querySelector(".message-body").textContent="BiQuote chart snapshot is missing or stale for "+symbol+" "+activeTf+". Refresh the Vela chart first; no alternate provider will be substituted.";
+           wait.querySelector(".message-body").textContent="BiQuote chart snapshot is missing or stale for "+symbol+" "+requestedTimeframe+". Refresh the Vela chart first; no alternate provider will be substituted.";
            return;
          }
          setAnalysisStage("Loading BiQuote multi-timeframe evidence for "+symbol+"…",true);
@@ -2296,7 +2296,11 @@ async function runAnalysis(prompt){
            try{return {tf,res:await fetchBiQuoteCandles(symbol,tf,250)};}
            catch(error){return {tf,res:{ok:false,error:error?.message||"network error"}};}
          }));
-         const tfBars={[activeTf]:activeEntry.result.closedCandles};
+         if(selectedSymbol()!==symbol||activeTf!==requestedTimeframe){
+           wait.querySelector(".message-body").textContent="Market or timeframe changed while analysis was loading. The result was discarded; analyse the newly selected chart again.";
+           return;
+         }
+         const tfBars={[requestedTimeframe]:activeEntry.result.closedCandles};
          const failedTfs=[];
          for(const {tf,res} of results){
            if(res?.ok&&res.closedCandles?.length)tfBars[tf]=res.closedCandles;
@@ -2306,7 +2310,7 @@ async function runAnalysis(prompt){
          // explicitly missing in the MTF engine and can never be filled from SiftingIO.
          activeChartProvider="BiQuote";
          activeSnapshot=buildMarketDataSnapshot({
-           symbol,timeframe:activeTf,provider:"BiQuote",
+           symbol,timeframe:requestedTimeframe,provider:"BiQuote",
            providerSymbol:activeEntry.result.providerSymbol,
            quoteBasis:activeEntry.result.quoteBasis,
            closedCandles:activeEntry.result.closedCandles,
@@ -2319,7 +2323,7 @@ async function runAnalysis(prompt){
          }
          currentBars=activeSnapshot.closedCandles;
          liveCandle=activeSnapshot.formingCandle;
-         mtfBarsCache[symbol+":"+activeTf]=currentBars.slice(-180);
+         mtfBarsCache[symbol+":"+requestedTimeframe]=currentBars.slice(-180);
          for(const tf of Object.keys(tfBars))mtfBarsCache[symbol+":"+tf]=tfBars[tf].slice(-180);
          localMtfAnalysis=analyzeMultiTimeframe(symbol,tfBars,{activeTimeframe:activeTf,skipFreshness:false});
          if(failedTfs.length)localMtfAnalysis.missing_timeframes=[...new Set([...(localMtfAnalysis.missing_timeframes||[]),...failedTfs])];
