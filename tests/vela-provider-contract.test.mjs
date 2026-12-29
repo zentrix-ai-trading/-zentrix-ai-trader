@@ -37,6 +37,8 @@ test("Vela startup and market switches wait for history and require validated ba
   assert.match(app,/history completed with only .* validated candles; at least 20 are required/);
   assert.match(app,/for\(let attempt=0;attempt<2;attempt\+\+\)/);
   assert.match(app,/attempt===0&&transient/);
+  assert.match(app,/return \{\.\.\.candidate,cached,failures:\[\.\.\.failures\]\}/);
+  assert.match(app,/Primary provider diagnostics/);
   assert.match(app,/if\(syncInFlight\)\{[\s\S]{0,160}await syncInFlight/);
   assert.match(app,/Vela refresh was superseded by a newer market or timeframe selection/);
   assert.match(app,/velaHost\.style\.visibility="hidden"/);
