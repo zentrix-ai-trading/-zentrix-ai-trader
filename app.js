@@ -231,6 +231,7 @@ function updateMtfMatrixUI(analysis){
 }
 let zentrixVelaPreview = null;
 let zentrixVelaPreviewActive = false;
+let zentrixVelaRequired = true;
 let zentrixVelaBarsCache = new Map();
 let zentrixVelaDrawingIds = new Map();
 let zentrixVelaCursorState = null;
@@ -536,7 +537,7 @@ function subscribeMarketData(){
   if(marketDataChannel){supabase.removeChannel(marketDataChannel);marketDataChannel=null;}
   pendingRealtimeRow=null;
   if(!currentSession)return;
-  if(zentrixVelaPreviewActive)return;
+  if(zentrixVelaRequired)return;
   const symbol=selectedSymbol();
   const route=resolveProviderRoute(symbol);
   // Never subscribe a Binance-routed crypto chart to Supabase SiftingIO crypto spot rows.
@@ -574,7 +575,7 @@ function scheduleLiveReconnect(symbol,generation){
   liveReconnectTimer=setTimeout(()=>connectLiveMarketStream(),delay);
 }
 async function connectLiveMarketStream(){
-  if(!currentSession||document.visibilityState==="hidden"||liveStreamBlocked)return;
+  if(!currentSession||document.visibilityState==="hidden"||liveStreamBlocked||(zentrixVelaRequired&&!zentrixVelaPreviewActive))return;
   const symbol=selectedSymbol();
   const route=resolveProviderRoute(symbol);
   if(symbol==="NASDAQ"&&!route?.biQuoteSymbol){closeLiveMarketStream(false);activeChartProvider="BiQuote";$("feed-pill").textContent="BIQUOTE · UNSUPPORTED";$("feed-pill").className="pill warn";$("feed-label").textContent="NASDAQ COMPOSITE NOT MAPPED";$("feed-detail").textContent="No verified BiQuote Nasdaq Composite symbol. USTEC is Nasdaq-100, not Nasdaq Composite. SiftingIO is not used as a fallback.";return;}
@@ -1286,7 +1287,7 @@ function initChart(){
   window.addEventListener("resize",()=>{if(chart&&host.clientWidth>0){chart.applyOptions({width:host.clientWidth,height:host.clientHeight});drawChartOverlays();}});
 }
 function applyRealtimeCandle(row){
-  if(zentrixVelaPreviewActive||!row||!candleSeries||row.instrument_symbol!==selectedSymbol()||row.timeframe!==activeTf)return;
+  if(zentrixVelaRequired||!row||!candleSeries||row.instrument_symbol!==selectedSymbol()||row.timeframe!==activeTf)return;
   const time=candleOpenTime(row,row.timeframe);
   const values=[row.open_price,row.high_price,row.low_price,row.close_price].map(Number);
   if(!Number.isFinite(time)||values.some(v=>!Number.isFinite(v))||row.quality_status!=="valid"||row.is_delayed||row.raw_metadata?.closed_candle!==true)return;
@@ -1331,7 +1332,12 @@ function runLocalAnalysisForActiveChart(announce=false){
 }
 async function loadChart(){
   if(!currentSession)return;
-  if(zentrixVelaPreviewActive){const result=await syncZentrixVelaMarket();if(!result?.ok)throw new Error(result?.reason||"Vela chart refresh failed.");return;}
+  if(zentrixVelaRequired){
+    if(zentrixVelaPreviewActive){const result=await syncZentrixVelaMarket();if(!result?.ok)throw new Error(result?.reason||"Vela chart refresh failed.");return;}
+    const started=await toggleZentrixVelaPreview(true);
+    if(!started?.ok)throw new Error(started?.reason||"Vela chart startup failed; legacy chart fallback is disabled.");
+    return;
+  }
   const reqGen=++chartLoadGeneration;
   const chartSwitchStartedAt=performance.now();
   const symbol=selectedSymbol(),tf=activeTf;
@@ -1558,7 +1564,13 @@ async function loadChart(){
 async function syncMarket(symbol,reason="manual",timeframe=null){
   if(!currentSession)return;
   const route=resolveProviderRoute(symbol);
-  if(zentrixVelaPreviewActive){
+  if(zentrixVelaRequired){
+    if(!zentrixVelaPreviewActive){
+      const started=await toggleZentrixVelaPreview(true);
+      if(!started?.ok)return null;
+      lastSyncAt=Date.now();
+      return {ok:true,symbol,timeframe:activeTf,provider:started.provider,timeframes:[activeTf],vela:true};
+    }
     if(symbol!==selectedSymbol())return {ok:false,error:"Selected symbol changed before Vela refresh."};
     if(syncInFlight){
       const completed=await syncInFlight;
@@ -1699,6 +1711,12 @@ function restoreLiveStreamStatus(){
 }
 async function loadFeedStatus(){
   const route=resolveProviderRoute(selectedSymbol());
+  if(zentrixVelaRequired&&!zentrixVelaPreviewActive){
+    $("feed-pill").textContent="MARKET DATA UNAVAILABLE";$("feed-pill").className="pill bad";
+    $("feed-label").textContent="VELA STARTUP REQUIRED";
+    $("feed-detail").textContent="The Vela chart has not completed verified startup. Legacy provider status is not shown as the active chart feed.";
+    return;
+  }
   if(!activeChartProvider){
     $("feed-pill").textContent="MARKET DATA UNAVAILABLE";$("feed-pill").className="pill bad";
     $("feed-label").textContent="NO VERIFIED PROVIDER DATA";
@@ -1823,7 +1841,7 @@ async function loadFundamentals(symbol=selectedSymbol(),force=false){
 })();
 
 function updateSymbolPickerLabel(){const current=$("symbol-search-current");if(!current)return;const item=ZENTRIX_SYMBOL_CATALOG.find(x=>x.symbol===selectedSymbol());current.textContent=item?item.icon+" "+item.symbol+" · "+item.name:selectedSymbol();}
-$("symbol").addEventListener("change",async()=>{const symbol=selectedSymbol(),route=resolveProviderRoute(symbol);updateSymbolPickerLabel();updateChartInstrumentName();closeLiveMarketStream(true);chartHasData=false;latestAnalysis=null;localMtfAnalysis=null;activeSnapshot=null;pinnedCursor=null;$("cursor-hud")?.classList.remove("is-pinned");$("cursor-ask-btn")?.classList.add("hidden");if($("cursor-pin-btn"))$("cursor-pin-btn").textContent="Pin cursor";loadUserDrawings();calculatePosition();subscribeMarketData();if(multiChart?.isActive())multiChart.setAllSymbols(symbol);loadFundamentals(symbol);updateAIContextPill();scheduleChatSave();if(zentrixVelaPreviewActive){const status=$("vela-preview-status");if(status){status.hidden=false;status.textContent="Switching chart and AI context to "+symbol+" · "+activeTf+"…";}const result=await syncZentrixVelaMarket();if(!result?.ok){if(status)status.textContent="PAIR SWITCH FAILED · "+symbol+" · "+(result?.reason||"New candles were not confirmed. Previous market must not be treated as current.");return result;}connectLiveMarketStream();return result;}const initialLoad=await loadChart();connectLiveMarketStream();if(!(route?.browserDirectRest&&route.primaryProvider==="Binance"))await syncMarket(symbol,"symbol-change",activeTf);return initialLoad;});
+$("symbol").addEventListener("change",async()=>{const symbol=selectedSymbol(),route=resolveProviderRoute(symbol);updateSymbolPickerLabel();updateChartInstrumentName();closeLiveMarketStream(true);chartHasData=false;latestAnalysis=null;localMtfAnalysis=null;activeSnapshot=null;pinnedCursor=null;$("cursor-hud")?.classList.remove("is-pinned");$("cursor-ask-btn")?.classList.add("hidden");if($("cursor-pin-btn"))$("cursor-pin-btn").textContent="Pin cursor";loadUserDrawings();calculatePosition();subscribeMarketData();if(multiChart?.isActive())multiChart.setAllSymbols(symbol);loadFundamentals(symbol);updateAIContextPill();scheduleChatSave();if(zentrixVelaRequired){const status=$("vela-preview-status");if(status){status.hidden=false;status.textContent="Switching chart and AI context to "+symbol+" · "+activeTf+"…";}const result=zentrixVelaPreviewActive?await syncZentrixVelaMarket():await toggleZentrixVelaPreview(true);if(!result?.ok){if(status)status.textContent="PAIR SWITCH FAILED · "+symbol+" · "+(result?.reason||"No verified provider data. Legacy chart fallback is disabled.");return result;}connectLiveMarketStream();return result;}const initialLoad=await loadChart();connectLiveMarketStream();if(!(route?.browserDirectRest&&route.primaryProvider==="Binance"))await syncMarket(symbol,"symbol-change",activeTf);return initialLoad;});
 $("chart-refresh").addEventListener("click",()=>{liveStreamBlocked=false;connectLiveMarketStream();if(multiChart?.isActive())multiChart.refreshAll();syncMarket(selectedSymbol(),"manual",activeTf);});
 $("biquote-audit")?.addEventListener("click",async()=>{
  const button=$("biquote-audit");if(!button||button.disabled||!currentSession)return;
@@ -1868,7 +1886,7 @@ document.addEventListener("visibilitychange",()=>{
   if(Date.now()-lastSyncAt>=AUTO_SYNC_MS)syncMarket(selectedSymbol(),"auto",activeTf);
   else loadChart();
 });
-$("timeframes").addEventListener("click",async e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;liveCandle=null;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));loadUserDrawings();chartHasData=false;const symbol=selectedSymbol(),route=resolveProviderRoute(symbol);if(zentrixVelaPreviewActive){const status=$("vela-preview-status");if(status){status.hidden=false;status.textContent="Switching timeframe to "+activeTf+" · "+symbol+"…";}const result=await syncZentrixVelaMarket();if(!result?.ok){if(status)status.textContent="TIMEFRAME SWITCH FAILED · "+(result?.reason||"Fresh candles not confirmed.");return;}connectLiveMarketStream();scheduleChatSave();return;}const initialLoad=await loadChart();if(route?.browserDirectRest&&route.primaryProvider==="Binance")connectLiveMarketStream();else await syncMarket(symbol,"timeframe-change",activeTf);scheduleChatSave();});
+$("timeframes").addEventListener("click",async e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;liveCandle=null;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));loadUserDrawings();chartHasData=false;const symbol=selectedSymbol(),route=resolveProviderRoute(symbol);if(zentrixVelaRequired){const status=$("vela-preview-status");if(status){status.hidden=false;status.textContent="Switching timeframe to "+activeTf+" · "+symbol+"…";}const result=zentrixVelaPreviewActive?await syncZentrixVelaMarket():await toggleZentrixVelaPreview(true);if(!result?.ok){if(status)status.textContent="TIMEFRAME SWITCH FAILED · "+(result?.reason||"Fresh candles not confirmed. Legacy chart fallback is disabled.");return;}connectLiveMarketStream();scheduleChatSave();return;}const initialLoad=await loadChart();if(route?.browserDirectRest&&route.primaryProvider==="Binance")connectLiveMarketStream();else await syncMarket(symbol,"timeframe-change",activeTf);scheduleChatSave();});
 
 function currentTimeframeDrawings(){
  const sym=selectedSymbol();
