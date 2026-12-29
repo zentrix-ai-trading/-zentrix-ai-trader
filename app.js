@@ -499,7 +499,7 @@ async function loadConversation(conversationId){
  else $("chat-log").innerHTML="<div class='welcome-state'><div class='welcome-icon'>✦</div><h3>What should we analyse?</h3><p>Ask about a market, a setup, or the price structure.</p></div>";
  try{localStorage.setItem(drawingStorageKey(),JSON.stringify(userDrawings));}catch(_){}
  chartHasData=false;calculatePosition();drawChartOverlays();
- await loadChart();await loadFeedStatus();await loadFundamentals(selectedSymbol());subscribeMarketData();
+ await loadChart();await loadFeedStatus();subscribeMarketData();
  refreshConversationSelect(conversationId);chatRestoreInProgress=false;
 }
 async function createNewConversation(){
@@ -1325,11 +1325,6 @@ async function loadFeedStatus(){
   $("feed-label").textContent=snap?.barCount?"BIQUOTE REST · "+(fresh?"CANDLES FRESH":"CANDLES STALE"):"BIQUOTE · DATA UNAVAILABLE";
   $("feed-detail").textContent=snap?.barCount?route.quoteBasis+". "+snap.barCount+" validated candles; no recent SignalR tick is verified.":"BiQuote is the only configured market-data source, but no validated candle snapshot is loaded for "+symbol+" "+activeTf+".";
 }
-async function loadFundamentals(){
-  // BiQuote supplies market candles and quotes only; company fundamentals are unavailable.
-  const panel=$("fundamentals-panel");
-  if(panel)panel.classList.add("hidden");
-}
 function updateSymbolPickerLabel(){const current=$("symbol-search-current");if(!current)return;const item=ZENTRIX_SYMBOL_CATALOG.find(x=>x.symbol===selectedSymbol());current.textContent=item?item.icon+" "+item.symbol+" · "+item.name:selectedSymbol();}
 $("symbol").addEventListener("change",async()=>{
   const symbol=selectedSymbol();
@@ -1338,7 +1333,7 @@ $("symbol").addEventListener("change",async()=>{
   $("cursor-hud")?.classList.remove("is-pinned");$("cursor-ask-btn")?.classList.add("hidden");
   if($("cursor-pin-btn"))$("cursor-pin-btn").textContent="Pin cursor";
   loadUserDrawings();calculatePosition();if(multiChart?.isActive())multiChart.setAllSymbols(symbol);
-  loadFundamentals(symbol);updateAIContextPill();scheduleChatSave();
+  updateAIContextPill();scheduleChatSave();
   const status=$("vela-preview-status");
   if(status){status.hidden=false;status.textContent="Switching chart and AI context to "+symbol+" · "+activeTf+"…";}
   const result=zentrixVelaPreviewActive?await syncZentrixVelaMarket():await toggleZentrixVelaPreview(true);
