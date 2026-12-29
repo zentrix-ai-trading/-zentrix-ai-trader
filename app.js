@@ -42,6 +42,55 @@ import {
 } from "./provider-router.js";
 
 const $ = id => document.getElementById(id);
+
+// ZENTRIX is the only public-facing market-data brand. Provider identities remain
+// internal to routing, validation and audit metadata; never rewrite data or symbols.
+const ZENTRIX_PROVIDER_BRAND_RULES = [
+  /SiftingIO/gi,
+  /BiQuote/gi,
+  /Binance(?:\s+Public(?:\s+Vision)?)?/gi,
+];
+function brandZentrixVisibleText(value) {
+  let branded = String(value ?? "");
+  for (const rule of ZENTRIX_PROVIDER_BRAND_RULES) branded = branded.replace(rule, "ZENTRIX");
+  return branded;
+}
+function applyZentrixProviderBranding(root = document.body) {
+  if (!root) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode, parent = node.parentElement;
+    if (parent && !/^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|INPUT)$/i.test(parent.tagName) &&
+        /SiftingIO|BiQuote|Binance/i.test(node.nodeValue || "")) nodes.push(node);
+  }
+  for (const node of nodes) node.nodeValue = brandZentrixVisibleText(node.nodeValue);
+  const elements = root.nodeType === Node.ELEMENT_NODE ? [root, ...root.querySelectorAll("*")] : [...root.querySelectorAll("*")];
+  for (const element of elements) for (const attr of ["title","aria-label","data-tooltip"]) {
+    const value=element.getAttribute?.(attr);
+    if(value&&/SiftingIO|BiQuote|Binance/i.test(value))element.setAttribute(attr,brandZentrixVisibleText(value));
+  }
+}
+if (typeof document !== "undefined" && document.body) {
+  applyZentrixProviderBranding();
+  const zentrixBrandObserver = new MutationObserver(records => {
+    for (const record of records) {
+      if(record.type==="characterData"&&/SiftingIO|BiQuote|Binance/i.test(record.target.nodeValue||"")){
+        record.target.nodeValue=brandZentrixVisibleText(record.target.nodeValue);
+      }else if(record.type==="attributes"){
+        const value=record.target.getAttribute(record.attributeName);
+        if(value&&/SiftingIO|BiQuote|Binance/i.test(value))record.target.setAttribute(record.attributeName,brandZentrixVisibleText(value));
+      }else{
+        for(const node of record.addedNodes||[]){
+          if(node.nodeType===Node.TEXT_NODE&&/SiftingIO|BiQuote|Binance/i.test(node.nodeValue||""))node.nodeValue=brandZentrixVisibleText(node.nodeValue);
+          else if(node.nodeType===Node.ELEMENT_NODE)applyZentrixProviderBranding(node);
+        }
+      }
+    }
+  });
+  zentrixBrandObserver.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["title","aria-label","data-tooltip"]});
+}
+
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -238,6 +287,21 @@ let zentrixVelaCursorState = null;
 let zentrixVelaViewportState = null;
 let zentrixVelaCrosshairOff = null;
 let zentrixVelaViewportOff = null;
+const zentrixVelaLiveSubscriptions = new Set();
+function emitZentrixVelaLiveBar(providerKey,internalSymbol,interval,bar){
+  const providerName=providerKey==="siftingio"?"SiftingIO":providerKey==="biquote"?"BiQuote":"Binance";
+  const payload={time:Number(bar.time)*1000,open:Number(bar.open),high:Number(bar.high),low:Number(bar.low),close:Number(bar.close),...(Number.isFinite(Number(bar.volume))?{volume:Number(bar.volume)}:{})};
+  if(!Number.isFinite(payload.time)||![payload.open,payload.high,payload.low,payload.close].every(Number.isFinite))return false;
+  let delivered=false;
+  for(const subscription of [...zentrixVelaLiveSubscriptions]){
+    if(subscription.provider!==providerName||subscription.internal!==internalSymbol||subscription.timeframe!==interval)continue;
+    try{subscription.onBar(payload);delivered=true;}catch(error){console.warn("[ZENTRIX Vela live subscription]",error);}
+  }
+  return delivered;
+}
+let zentrixVelaMarketOff = null;
+let zentrixVelaLoadStartOff = null;
+let zentrixVelaLoadEndOff = null;
 let zentrixVelaSyncQueued = false;
 
 function buildConversationChartContext(symbol){
@@ -666,6 +730,7 @@ async function connectLiveMarketStream(){
         }else{
           liveCandle={...bar,partial:false};
         }
+        emitZentrixVelaLiveBar("binance",symbol,wsTf,bar);
         try{
           candleSeries?.update({time:bar.time,open:bar.open,high:bar.high,low:bar.low,close:bar.close});
           if(!barTimes.length||barTime>barTimes[barTimes.length-1])barTimes.push(barTime);
@@ -765,6 +830,7 @@ function applyLiveTick(tick){
     try{candleSeries.update({time:liveCandle.time,open:liveCandle.open,high:liveCandle.high,low:liveCandle.low,close:liveCandle.close});}
     catch(error){if(!zentrixVelaPreviewActive)return;console.warn("[ZENTRIX live tick] legacy series update skipped while Vela is active",error);}
   }
+  emitZentrixVelaLiveBar(String(activeChartProvider||"SiftingIO").toLowerCase(),selectedSymbol(),activeTf,{...liveCandle});
   if(!barTimes.length||bucket>barTimes[barTimes.length-1])barTimes.push(bucket);
   // Keep closed candles strictly separate from the live forming candle in activeSnapshot
   const tickRoute=resolveProviderRoute(selectedSymbol());
@@ -796,11 +862,12 @@ function applyLiveTick(tick){
 }
 function updateCandleClockProvider(){
  const el=$("candle-clock-price");if(!el)return;
+ if(zentrixVelaRequired&&zentrixVelaPreviewActive){el.textContent="";return;}
  const price=Number(candleSeries?.data?.().at(-1)?.close);
  el.textContent=Number.isFinite(price)?price.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:6}):"—";
 }
 function updateCandleClockAnchor(){
- const line=$("candle-clock-line");if(!line||!chart||!candleSeries||!barTimes.length){if(line)line.style.display="none";return;}
+ const line=$("candle-clock-line");if(zentrixVelaRequired&&zentrixVelaPreviewActive){if(line)line.style.display="none";return;}if(!line||!chart||!candleSeries||!barTimes.length){if(line)line.style.display="none";return;}
  const last=candleSeries.data().at(-1),price=Number(last?.close);
  const y=Number.isFinite(price)?candleSeries.priceToCoordinate(price):null;
  const plotWidth=chart.timeScale().width();
@@ -810,6 +877,7 @@ function updateCandleClockAnchor(){
 }
 function updateCandleCountdown(){
  const el=$("candle-countdown");if(!el)return;
+ if(zentrixVelaRequired&&zentrixVelaPreviewActive){el.textContent="";return;}
  const step=tfSeconds[activeTf]||60,now=(Date.now()+liveServerOffsetMs)/1000;
  const last=Number(barTimes.at(-1));
  if(!Number.isFinite(last)){el.textContent="--:--";return;}
@@ -3193,8 +3261,18 @@ function createZentrixVelaProviders() {
     async listSymbols(){
       return [...symbolsByProvider[key].values()].map(item=>({
         ticker:item.providerSymbol,
+        prefix:"ZENTRIX",
         description:item.internal+" · "+(item.role==="primary"?"primary":"explicit fallback")
       }));
+    },
+    subscribe(ticker,velaTimeframe,onBar){
+      const providerSymbol=String(ticker||"").toUpperCase();
+      const mapped=symbolsByProvider[key].get(providerSymbol);
+      const interval=intervalMap[String(velaTimeframe)];
+      if(!mapped||!interval||typeof onBar!=="function")return ()=>{};
+      const subscription={provider:key==="siftingio"?"SiftingIO":key==="biquote"?"BiQuote":"Binance",internal:mapped.internal,timeframe:interval,onBar};
+      zentrixVelaLiveSubscriptions.add(subscription);
+      return ()=>zentrixVelaLiveSubscriptions.delete(subscription);
     },
     async getBars(ticker,velaTimeframe,range={}){
       const raw=String(ticker||"").trim();
@@ -3264,12 +3342,12 @@ function createZentrixVelaProviders() {
         runLocalAnalysisForActiveChart(false);
         const price=activeSnapshot.formingCandle?.close??activeSnapshot.latestPrice;
         if(Number.isFinite(Number(price))) $("chart-price").textContent=Number(price).toLocaleString("en-US",{maximumFractionDigits:6});
-        $("chart-symbol").textContent=mapped.internal+" · "+providerSymbol;
-        $("chart-meta").textContent=tfLabels[interval]+" · "+cachedResult.provider+" · "+activeSnapshot.barCount+" validated candles";
-        $("feed-pill").textContent=cachedResult.provider.toUpperCase()+" · VELA POLLING";
+        $("chart-symbol").textContent=mapped.internal;
+        $("chart-meta").textContent="ZENTRIX · "+tfLabels[interval]+" · "+activeSnapshot.barCount+" validated candles";
+        $("feed-pill").textContent="ZENTRIX · VELA POLLING";
         $("feed-pill").className="pill "+(activeSnapshot.isFresh?"good":"warn");
-        $("feed-label").textContent=cachedResult.provider.toUpperCase()+" HISTORY · VELA POLLING";
-        $("feed-detail").textContent=cachedResult.quoteBasis+". Vela re-requests this provider's history for live refresh; only newly validated provider rows are accepted.";
+        $("feed-label").textContent="ZENTRIX VERIFIED MARKET DATA · LIVE POLLING";
+        $("feed-detail").textContent="ZENTRIX refreshes the selected market from its configured source and accepts only newly validated rows.";
         updateAIContextPill();
       }
       return bars;
@@ -3277,8 +3355,13 @@ function createZentrixVelaProviders() {
   });
   return {siftingio:()=>makeProvider("siftingio"),biquote:()=>makeProvider("biquote"),binance:()=>makeProvider("binance")};
 }
-async function loadZentrixVelaMarket(chart,symbol,timeframe){
-  const candidates=resolveZentrixVelaProviderCandidates(symbol);
+async function loadZentrixVelaMarket(chart,symbol,timeframe,preferredProvider=null){
+  let candidates=resolveZentrixVelaProviderCandidates(symbol);
+  if(preferredProvider){
+    const pinned=candidates.find(candidate=>candidate.provider===preferredProvider);
+    if(!pinned)throw new Error("The active ZENTRIX market source "+preferredProvider+" has no verified route for "+symbol+"; refusing to switch price sources during a timeframe change or refresh.");
+    candidates=[pinned];
+  }
   if(!candidates.length)throw new Error(symbol+" has no verified Vela provider mapping.");
   const failures=[];
   const velaTimeframes={"1m":"1","5m":"5","15m":"15","30m":"30m","1h":"60","4h":"240","1d":"D"};
@@ -3286,7 +3369,9 @@ async function loadZentrixVelaMarket(chart,symbol,timeframe){
   if(!velaTimeframe)throw new Error("Unsupported Vela timeframe: "+timeframe);
   for(const candidate of candidates){
     let candidateError=null;
+    // BiQuote performs its own bounded REST retry; avoid multiplying its timeout.
     for(let attempt=0;attempt<2;attempt++){
+      if(candidate.key==="biquote"&&attempt>0)break;
       try{
         await chart.setMarket({symbol:candidate.key+":"+candidate.providerSymbol,timeframe:velaTimeframe});
         await chart.historyComplete();
@@ -3310,18 +3395,20 @@ async function loadZentrixVelaMarket(chart,symbol,timeframe){
 async function syncZentrixVelaMarket() {
   if(!zentrixVelaPreviewActive)return {ok:true,skipped:true};
   const chart=zentrixVelaChart(),symbol=selectedSymbol(),timeframe=activeTf,velaHost=$("vela-chart-host");
+  const previousSymbol=activeSnapshot?.symbol||String(liveChartContext||"").split("|")[0];
+  const preferredProvider=previousSymbol===symbol?activeChartProvider:null;
   activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;localMtfAnalysis=null;mtfBarsCache={};pinnedCursor=null;cursorState=null;zentrixVelaCursorState=null;zentrixVelaViewportState=null;updateMtfMatrixUI(null);
   $("chart-symbol").textContent=symbol;$("chart-price").textContent="—";$("chart-time").textContent="VELA · VERIFYING MARKET DATA";
   zentrixVelaBarsCache.delete(symbol+"|"+timeframe);
   subscribeMarketData();
   updateAIContextPill();
-  if(velaHost){velaHost.hidden=false;velaHost.style.visibility="hidden";}
+  if(velaHost){velaHost.hidden=false;velaHost.setAttribute("data-zentrix-loading","true");}
   if(!chart?.setMarket){const reason="Vela chart is not ready for a market switch.";const status=$("vela-preview-status");if(status)status.textContent=reason;return {ok:false,reason};}
   const generation=++zentrixVelaMarketChangeGeneration,status=$("vela-preview-status");
   liveCandle=null;liveLastTickAt=0;
   if(status)status.textContent="ZENTRIX · "+symbol+" · "+timeframe+" · resolving configured provider";
   try{
-    const selected=await loadZentrixVelaMarket(chart,symbol,timeframe);
+    const selected=await loadZentrixVelaMarket(chart,symbol,timeframe,preferredProvider);
     if(generation!==zentrixVelaMarketChangeGeneration)return {ok:false,reason:"Vela refresh was superseded by a newer market or timeframe selection."};
     const result=selected.cached.result;
     activeChartProvider=result.provider;
@@ -3332,15 +3419,15 @@ async function syncZentrixVelaMarket() {
     zentrixVelaCursorState=null;zentrixVelaViewportState=null;connectZentrixVelaContextBridge();
     const drawings=syncZentrixDrawingsToVela();
     if(!drawings.ok)throw new Error(drawings.reason||"Drawing sync failed after market switch.");
-    if(velaHost)velaHost.style.visibility="visible";
-    $("chart-symbol").textContent=symbol+" · "+result.providerSymbol;
+    if(velaHost)velaHost.removeAttribute("data-zentrix-loading");
+    $("chart-symbol").textContent=symbol;
     $("chart-price").textContent=Number(activeSnapshot.formingCandle?.close??activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
-    $("chart-meta").textContent=tfLabels[timeframe]+" · "+result.provider+" · "+activeSnapshot.barCount+" candles";
-    $("chart-time").textContent=result.provider.toUpperCase()+" · "+symbol+" · "+timeframe;
-    $("feed-pill").textContent=result.provider.toUpperCase()+" · "+(activeSnapshot.isFresh?"FRESH":"STALE");
+    $("chart-meta").textContent="ZENTRIX · "+tfLabels[timeframe]+" · "+activeSnapshot.barCount+" validated candles";
+    $("chart-time").textContent="ZENTRIX · "+symbol+" · "+timeframe;
+    $("feed-pill").textContent="ZENTRIX · "+(activeSnapshot.isFresh?"FRESH":"STALE");
     $("feed-pill").className="pill "+(activeSnapshot.isFresh?"good":"warn");
-    $("feed-label").textContent=result.provider.toUpperCase()+" · VELA HISTORY";
-    $("feed-detail").textContent=result.quoteBasis+". Vela live polling is active; a fresh provider response is required before the feed is described as live."+(selected.failures?.length?" Primary provider diagnostics: "+selected.failures.join(" | "):"");
+    $("feed-label").textContent="ZENTRIX VERIFIED MARKET DATA";
+    $("feed-detail").textContent="Validated market reference. Vela live polling is active; freshness and source integrity are checked internally."+(selected.failures?.length?" Provider fallback diagnostics are available in the internal audit.":"");
     updateAIContextPill();
     void connectLiveMarketStream();
     const routeDiagnostics=selected.failures?.length?" · Primary provider diagnostics: "+selected.failures.join(" | "):"";
@@ -3350,7 +3437,7 @@ async function syncZentrixVelaMarket() {
     if(generation===zentrixVelaMarketChangeGeneration){
       closeLiveMarketStream(false);
       activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;
-      if(velaHost)velaHost.hidden=true;
+      if(velaHost){velaHost.hidden=true;velaHost.removeAttribute("data-zentrix-loading");}
       const message=error?.message||String(error);
       $("chart-symbol").textContent=symbol;$("chart-price").textContent="—";
       $("chart-meta").textContent=tfLabels[timeframe]+" · no verified provider data";
@@ -3363,6 +3450,71 @@ async function syncZentrixVelaMarket() {
     }
     return {ok:false,reason:String(error?.message||error)};
   }
+}
+function bindZentrixVelaNativeMarketEvents(){
+  zentrixVelaMarketOff?.();zentrixVelaLoadStartOff?.();zentrixVelaLoadEndOff?.();
+  const chart=zentrixVelaChart();
+  if(!chart?.on)return;
+  const timeframeMap={"1":"1m","5":"5m","15":"15m","30":"30m","30m":"30m","60":"1h","240":"4h","D":"1d","1D":"1d","1m":"1m","5m":"5m","15m":"15m","1h":"1h","4h":"4h","1d":"1d"};
+  const providerNames={siftingio:"SiftingIO",biquote:"BiQuote",binance:"Binance"};
+  zentrixVelaLoadStartOff=chart.on("load:start",event=>{
+    const requested=timeframeMap[String(event?.timeframe||"")];
+    if(!requested||requested===activeTf)return;
+    $("vela-chart-host")?.setAttribute("data-zentrix-loading","true");
+    activeSnapshot=null;activeChartProvider=null;currentBars=[];liveCandle=null;barTimes=[];chartHasData=false;liveChartContext=null;
+    $("chart-price").textContent="—";$("chart-meta").textContent="ZENTRIX · Loading "+requested+" history…";
+    $("feed-pill").textContent="ZENTRIX · LOADING";$("feed-pill").className="pill warn";
+    $("feed-detail").textContent="The selected timeframe is loading. Previous timeframe prices are not being reused.";
+    updateAIContextPill();
+  });
+  zentrixVelaLoadEndOff=chart.on("load:end",event=>{
+    const requested=timeframeMap[String(event?.timeframe||"")];
+    if(!requested||Number(event?.bars)>0||requested===activeTf)return;
+    activeTf=requested;activeSnapshot=null;activeChartProvider=null;currentBars=[];liveCandle=null;barTimes=[];chartHasData=false;liveChartContext=null;
+    $("chart-price").textContent="—";$("chart-meta").textContent="ZENTRIX · No validated "+requested+" candles";
+    $("chart-time").textContent="ZENTRIX · DATA UNAVAILABLE";
+    $("feed-pill").textContent="ZENTRIX · DATA UNAVAILABLE";$("feed-pill").className="pill bad";
+    $("feed-label").textContent="ZENTRIX MARKET DATA UNAVAILABLE";
+    $("feed-detail").textContent="No validated candles were returned for "+selectedSymbol()+" "+requested+". No stale or substitute prices are displayed.";
+    const status=$("vela-preview-status");if(status)status.textContent="ZENTRIX · No validated candles for "+selectedSymbol()+" "+requested+".";
+    updateAIContextPill();
+  });
+  zentrixVelaMarketOff=chart.on("market:changed",event=>{
+    const nextTf=timeframeMap[String(event?.timeframe||"")];
+    if(!nextTf||nextTf===activeTf)return;
+    const symbol=selectedSymbol(),prefix=String(event?.symbol||"").split(":")[0].toLowerCase();
+    const provider=providerNames[prefix],result=zentrixVelaBarsCache.get(symbol+"|"+nextTf)?.result;
+    if(!provider||!result?.ok||result.provider!==provider||!Array.isArray(result.closedCandles)||result.closedCandles.length<20){
+      activeTf=nextTf;activeSnapshot=null;activeChartProvider=null;currentBars=[];liveCandle=null;barTimes=[];chartHasData=false;liveChartContext=null;
+      $("chart-price").textContent="—";$("chart-meta").textContent="ZENTRIX · "+tfLabels[nextTf]+" · verified candles unavailable";
+      $("chart-time").textContent="ZENTRIX · DATA UNAVAILABLE";
+      $("feed-pill").textContent="ZENTRIX · DATA UNAVAILABLE";$("feed-pill").className="pill bad";
+      $("feed-label").textContent="ZENTRIX MARKET DATA UNAVAILABLE";
+      $("feed-detail").textContent="No matching, validated "+symbol+" "+nextTf+" snapshot was available. No previous timeframe price or substitute source is displayed.";
+      $("vela-chart-host")?.removeAttribute("data-zentrix-loading");
+      const status=$("vela-preview-status");if(status)status.textContent="ZENTRIX · TIMEFRAME DATA NOT VERIFIED · "+symbol+" · "+nextTf;
+      updateAIContextPill();closeLiveMarketStream(false);
+      console.error("[ZENTRIX native timeframe] Matching validated snapshot unavailable",{symbol,timeframe:nextTf,provider,event});
+      return;
+    }
+    $("vela-chart-host")?.removeAttribute("data-zentrix-loading");
+    activeTf=nextTf;activeChartProvider=result.provider;
+    activeSnapshot=buildMarketDataSnapshot({symbol,timeframe:nextTf,provider:result.provider,providerSymbol:result.providerSymbol,quoteBasis:result.quoteBasis,closedCandles:result.closedCandles,formingCandle:result.formingCandle,rejectedCount:result.rejected||0});
+    currentBars=activeSnapshot.closedCandles;liveCandle=activeSnapshot.formingCandle;barTimes=currentBars.map(bar=>bar.time);
+    chartHasData=currentBars.length>0;liveChartContext=symbol+"|"+nextTf;mtfBarsCache[symbol+":"+nextTf]=currentBars.slice(-180);
+    loadUserDrawings();runLocalAnalysisForActiveChart(false);connectZentrixVelaContextBridge();
+    const drawings=syncZentrixDrawingsToVela();if(!drawings.ok)console.warn("[ZENTRIX native timeframe] Drawing sync pending:",drawings.reason);
+    const price=activeSnapshot.formingCandle?.close??activeSnapshot.latestPrice;
+    $("chart-symbol").textContent=symbol;
+    $("chart-price").textContent=Number.isFinite(Number(price))?Number(price).toLocaleString("en-US",{maximumFractionDigits:6}):"—";
+    $("chart-meta").textContent=tfLabels[nextTf]+" · "+activeSnapshot.barCount+" validated candles";
+    $("chart-time").textContent="ZENTRIX · "+symbol+" · "+nextTf;
+    $("feed-pill").textContent="ZENTRIX · "+(activeSnapshot.isFresh?"FRESH":"STALE");$("feed-pill").className="pill "+(activeSnapshot.isFresh?"good":"warn");
+    $("feed-label").textContent="ZENTRIX VERIFIED MARKET DATA";
+    $("feed-detail").textContent="Validated "+symbol+" reference data · "+activeSnapshot.barCount+" closed candles · freshness checked.";
+    const status=$("vela-preview-status");if(status)status.textContent="ZENTRIX · "+symbol+" · "+nextTf+" · "+activeSnapshot.barCount+" validated candles.";
+    updateAIContextPill();void connectLiveMarketStream();scheduleChatSave();
+  });
 }
 let zentrixVelaStartupPromise=null;
 async function toggleZentrixVelaPreview(force=null){
@@ -3406,10 +3558,20 @@ async function performZentrixVelaPreviewStartup(force = null) {
     velaHost.replaceChildren();velaHost.hidden=false;
     zentrixVelaPreview=new VelaWorkspace("#vela-chart-host",{
       layout:false,symbol:candidates[0].key+":"+candidates[0].providerSymbol,timeframe,bars:500,live:true,
-      theme:"dark",persist:false,providers:createZentrixVelaProviders()
+      theme:"dark",timezone:"Asia/Kolkata",timeframes:["1m","5m","15m","30m","1h","4h","1d"],
+      topbar:{left:["timeframes","style","undo-redo"]},symbolMenuFromKey:false,
+      persist:false,providers:createZentrixVelaProviders()
     });
     await zentrixVelaPreview.chart.ready();
-    try{zentrixVelaPreview.chart.renderer?.set?.("attribution",false);}catch(error){console.warn("[ZENTRIX chart attribution]",error);}
+    try{
+      const renderer=zentrixVelaPreview.chart.renderer;
+      if(renderer?.supports?.("countdown"))renderer.set("countdown",true);
+      if(renderer?.supports?.("priceLabel"))renderer.set("priceLabel",true);
+      // Vela's own corrected clock drives its price-axis countdown. Do not run
+      // the legacy chart timer against a hidden, unrelated candle series.
+      // Keep Vela's required chart-library attribution visible; provider labels are branded separately.
+    }catch(error){console.warn("[ZENTRIX Vela native chart settings]",error);}
+    bindZentrixVelaNativeMarketEvents();
     let selected=await loadZentrixVelaMarket(zentrixVelaPreview.chart,symbol,startupTimeframe);
     for(let attempt=0;attempt<3;attempt++){
       const latestSymbol=selectedSymbol(),latestTimeframe=activeTf;
@@ -3431,18 +3593,19 @@ async function performZentrixVelaPreviewStartup(force = null) {
     if(!drawings.ok)throw new Error(drawings.reason||"ZENTRIX drawing bridge did not initialize.");
     legacyHost.hidden=true;$("multi-chart-grid")?.classList.add("hidden");
     document.querySelector(".chart-panel")?.classList.add("vela-active");
-    $("chart-symbol").textContent=symbol+" · "+result.providerSymbol;
+    $("workspace")?.classList.add("vela-active");
+    $("chart-symbol").textContent=symbol;
     $("chart-price").textContent=Number(activeSnapshot.formingCandle?.close??activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
-    $("chart-meta").textContent=tfLabels[activeTf]+" · "+result.provider+" · "+activeSnapshot.barCount+" validated candles";
-    $("chart-time").textContent=result.provider.toUpperCase()+" · "+symbol+" · "+activeTf;
-    $("feed-pill").textContent=result.provider.toUpperCase()+" · "+(activeSnapshot.isFresh?"FRESH":"STALE");
+    $("chart-meta").textContent="ZENTRIX · "+tfLabels[activeTf]+" · "+activeSnapshot.barCount+" validated candles";
+    $("chart-time").textContent="ZENTRIX · "+symbol+" · "+activeTf;
+    $("feed-pill").textContent="ZENTRIX · "+(activeSnapshot.isFresh?"FRESH":"STALE");
     $("feed-pill").className="pill "+(activeSnapshot.isFresh?"good":"warn");
-    $("feed-label").textContent=result.provider.toUpperCase()+" · VELA HISTORY";
-    $("feed-detail").textContent=result.quoteBasis+". Vela live polling is active; the feed is called live only after a fresh provider response."+(selected.failures?.length?" Primary provider diagnostics: "+selected.failures.join(" | "):"");
+    $("feed-label").textContent="ZENTRIX VERIFIED MARKET DATA";
+    $("feed-detail").textContent="Validated market reference. Freshness and source integrity are checked internally."+(selected.failures?.length?" Provider fallback diagnostics are available in the internal audit.":"");
     setZentrixVelaPreviewControls(false);
     button.setAttribute("aria-pressed","true");button.textContent="Vela active";button.hidden=true;
     const routeDiagnostics=selected.failures?.length?" · Primary provider diagnostics: "+selected.failures.join(" | "):"";
-    if(status){status.hidden=false;status.textContent="VELA · "+symbol+" · "+activeTf+" · "+result.provider+" ("+selected.role+") · "+activeSnapshot.barCount+" validated candles."+routeDiagnostics;}
+    if(status){status.hidden=false;status.textContent="ZENTRIX · "+symbol+" · "+activeTf+" · "+activeSnapshot.barCount+" validated candles."+ (selected.failures?.length?" · internal source fallback was used":"");}
     updateAIContextPill();
     void connectLiveMarketStream();
     return {ok:true,symbol,timeframe:activeTf,provider:result.provider,role:selected.role,bars:activeSnapshot.barCount};
