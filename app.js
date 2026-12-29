@@ -3310,7 +3310,7 @@ async function loadZentrixVelaMarket(chart,symbol,timeframe){
 async function syncZentrixVelaMarket() {
   if(!zentrixVelaPreviewActive)return {ok:true,skipped:true};
   const chart=zentrixVelaChart(),symbol=selectedSymbol(),timeframe=activeTf,velaHost=$("vela-chart-host");
-  activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;localMtfAnalysis=null;pinnedCursor=null;cursorState=null;zentrixVelaCursorState=null;zentrixVelaViewportState=null;updateMtfMatrixUI(null);
+  activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;localMtfAnalysis=null;mtfBarsCache={};pinnedCursor=null;cursorState=null;zentrixVelaCursorState=null;zentrixVelaViewportState=null;updateMtfMatrixUI(null);
   $("chart-symbol").textContent=symbol;$("chart-price").textContent="—";$("chart-time").textContent="VELA · VERIFYING MARKET DATA";
   zentrixVelaBarsCache.delete(symbol+"|"+timeframe);
   subscribeMarketData();
@@ -3380,7 +3380,7 @@ async function performZentrixVelaPreviewStartup(force = null) {
   if(!enable)return {ok:false,reason:"Vela is the only active chart engine; legacy rendering remains disabled."};
   if(zentrixVelaPreviewActive)return {ok:true,alreadyActive:true};
   let symbol=selectedSymbol(),startupTimeframe=activeTf;
-  activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;localMtfAnalysis=null;pinnedCursor=null;cursorState=null;zentrixVelaCursorState=null;zentrixVelaViewportState=null;updateMtfMatrixUI(null);
+  activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;localMtfAnalysis=null;mtfBarsCache={};pinnedCursor=null;cursorState=null;zentrixVelaCursorState=null;zentrixVelaViewportState=null;updateMtfMatrixUI(null);
   $("chart-symbol").textContent=symbol;$("chart-price").textContent="—";$("chart-time").textContent="VELA · VERIFYING MARKET DATA";
   const candidates=resolveZentrixVelaProviderCandidates(symbol);
   if(!candidates.length){
