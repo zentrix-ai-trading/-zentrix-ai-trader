@@ -76,7 +76,7 @@ export async function fetchBiQuoteCandles(internalSymbol, timeframe = "1m", limi
       break;
     } catch (error) {
       lastError = String(error?.message || error).slice(0,180);
-      if (attempt < 2) { await new Promise(resolve=>setTimeout(resolve,250*(attempt+1))); continue; }
+      if (attempt < 1) { await new Promise(resolve=>setTimeout(resolve,200)); continue; }
     }
   }
   if (!response) return { ok:false, provider:"BiQuote", providerSymbol:spec.symbol,
