@@ -33,6 +33,7 @@ test("Vela startup and market switches wait for history and require validated ba
   assert.match(app,/await zentrixVelaPreview\.chart\.ready\(\)/);
   assert.match(app,/await chart\.historyComplete\(\)/);
   assert.match(app,/await chart\.setMarket\(\{symbol:candidate\.key\+":"\+candidate\.providerSymbol,timeframe:velaTimeframe\}\)/);
+  assert.match(app,/30m:"30m"/);
   assert.match(app,/history completed with only .* validated candles; at least 20 are required/);
   assert.match(app,/if\(syncInFlight\)\{[\s\S]{0,160}await syncInFlight/);
   assert.match(app,/Vela refresh was superseded by a newer market or timeframe selection/);
@@ -147,6 +148,8 @@ test("actual Vela adapters expose bare tickers and preserve provider-specific hi
   assert.equal(selected.provider,"SiftingIO");
   assert.equal(selected.role,"primary");
   assert.equal(setMarketCalls[0].timeframe,"1");
+  await context.loadZentrixVelaMarket(chart,"XAUUSD","30m");
+  assert.equal(setMarketCalls[1].timeframe,"30m");
   await assert.rejects(()=>providers.siftingio().getBars("biquote:XAUUSD","1",{}),/provider namespace mismatch/);
 });
 
