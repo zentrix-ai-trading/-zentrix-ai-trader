@@ -3314,7 +3314,18 @@ async function toggleZentrixVelaPreview(force = null) {
   if(zentrixVelaPreviewActive)return {ok:true,alreadyActive:true};
   let symbol=selectedSymbol(),startupTimeframe=activeTf;
   const candidates=resolveZentrixVelaProviderCandidates(symbol);
-  if(!candidates.length){const reason=symbol+" has no verified primary or explicitly mapped fallback provider.";if(status){status.hidden=false;status.textContent=reason;}return {ok:false,reason};}
+  if(!candidates.length){
+    const reason=symbol+" has no verified primary or explicitly mapped fallback provider.";
+    closeLiveMarketStream(false);activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;
+    legacyHost.hidden=true;velaHost.hidden=true;
+    $("chart-symbol").textContent=symbol;$("chart-meta").textContent="No verified provider mapping";
+    $("chart-time").textContent="VELA · NO VERIFIED MARKET DATA";
+    $("feed-pill").textContent="MARKET DATA UNAVAILABLE";$("feed-pill").className="pill bad";
+    $("feed-label").textContent="NO VERIFIED PROVIDER DATA";$("feed-detail").textContent=reason;
+    if(status){status.hidden=false;status.textContent=reason;}
+    updateAIContextPill();
+    return {ok:false,reason};
+  }
   const tfMap={"1m":"1","5m":"5","15m":"15","30m":"30","1h":"60","4h":"240","1d":"D"};
   const timeframe=tfMap[activeTf];
   if(!timeframe){const reason="Unsupported Vela timeframe: "+activeTf;if(status)status.textContent=reason;return {ok:false,reason};}
