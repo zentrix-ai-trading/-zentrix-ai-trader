@@ -30,6 +30,6 @@ test("AI reads Vela viewport/cursor and only removes ZENTRIX-owned Vela drawings
  assert.match(app,/zentrixVelaPreviewActive\?\(pinnedCursor\|\|zentrixVelaCursorState/);
  assert.match(app,/for \(const \[sourceId,velaId\] of \[\.\.\.zentrixVelaDrawingIds\.entries\(\)\]\)/);
  assert.match(app,/chart\.drawings\.remove\(velaId\)/);
- assert.match(app,/legacyHost\.hidden = true/);
- assert.match(app,/The legacy chart engine is disabled/);
+ assert.match(app,/legacyHost\.hidden=true/);
+ assert.match(app,/legacy rendering remains disabled/);
 });
