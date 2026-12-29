@@ -536,6 +536,7 @@ function subscribeMarketData(){
   if(marketDataChannel){supabase.removeChannel(marketDataChannel);marketDataChannel=null;}
   pendingRealtimeRow=null;
   if(!currentSession)return;
+  if(zentrixVelaPreviewActive)return;
   const symbol=selectedSymbol();
   const route=resolveProviderRoute(symbol);
   // Never subscribe a Binance-routed crypto chart to Supabase SiftingIO crypto spot rows.
@@ -1285,7 +1286,7 @@ function initChart(){
   window.addEventListener("resize",()=>{if(chart&&host.clientWidth>0){chart.applyOptions({width:host.clientWidth,height:host.clientHeight});drawChartOverlays();}});
 }
 function applyRealtimeCandle(row){
-  if(!row||!candleSeries||row.instrument_symbol!==selectedSymbol()||row.timeframe!==activeTf)return;
+  if(zentrixVelaPreviewActive||!row||!candleSeries||row.instrument_symbol!==selectedSymbol()||row.timeframe!==activeTf)return;
   const time=candleOpenTime(row,row.timeframe);
   const values=[row.open_price,row.high_price,row.low_price,row.close_price].map(Number);
   if(!Number.isFinite(time)||values.some(v=>!Number.isFinite(v))||row.quality_status!=="valid"||row.is_delayed||row.raw_metadata?.closed_candle!==true)return;
@@ -3258,6 +3259,7 @@ async function syncZentrixVelaMarket() {
   const chart=zentrixVelaChart(),symbol=selectedSymbol(),timeframe=activeTf,velaHost=$("vela-chart-host");
   activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;
   zentrixVelaBarsCache.delete(symbol+"|"+timeframe);
+  subscribeMarketData();
   updateAIContextPill();
   if(velaHost){velaHost.hidden=false;velaHost.style.visibility="hidden";}
   if(!chart?.setMarket){const reason="Vela chart is not ready for a market switch.";const status=$("vela-preview-status");if(status)status.textContent=reason;return {ok:false,reason};}
@@ -3330,6 +3332,8 @@ async function toggleZentrixVelaPreview(force = null) {
   const timeframe=tfMap[activeTf];
   if(!timeframe){const reason="Unsupported Vela timeframe: "+activeTf;if(status)status.textContent=reason;return {ok:false,reason};}
   button.disabled=true;button.textContent="Loading Vela…";if(status)status.hidden=true;
+  if(marketDataChannel){supabase.removeChannel(marketDataChannel);marketDataChannel=null;}
+  pendingRealtimeRow=null;
   try{
     const {VelaWorkspace}=await import("https://esm.sh/@luxalgo/vela@0.11.7/workspace?bundle");
     velaHost.replaceChildren();velaHost.hidden=false;
@@ -3353,6 +3357,7 @@ async function toggleZentrixVelaPreview(force = null) {
     currentBars=activeSnapshot.closedCandles;liveCandle=activeSnapshot.formingCandle;barTimes=currentBars.map(bar=>bar.time);chartHasData=Boolean(currentBars.length);liveChartContext=symbol+"|"+activeTf;
     mtfBarsCache[symbol+":"+activeTf]=currentBars.slice(-180);
     zentrixVelaPreviewActive=true;
+    subscribeMarketData();
     runLocalAnalysisForActiveChart(false);
     connectZentrixVelaContextBridge();
     const drawings=syncZentrixDrawingsToVela();
