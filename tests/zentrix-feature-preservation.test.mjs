@@ -13,7 +13,8 @@ test("original market and timeframe controls remain available",()=>{
  for(const id of ["symbol","timeframes","chart-refresh","layout-single","layout-quad","vela-preview-toggle"])assert.match(html,new RegExp('id="'+id+'"'),id);
  for(const tf of ["1m","5m","15m","30m","1h","4h","1d"])assert.match(html,new RegExp('data-tf="'+tf+'"'),tf);
  assert.match(app,/\$\("symbol"\)\.addEventListener\("change"/);
- assert.match(app,/\$\("timeframes"\)\.addEventListener\("click"/);\n assert.match(app,/const primaryRoutes = \\[.*"US100"/);
+ assert.match(app,/\$\("timeframes"\)\.addEventListener\("click"/);
+ assert.ok(app.includes('const primaryRoutes = ["XAUUSD","XAGUSD","EURUSD","GBPUSD","BTCUSD","ETHUSD","US100","NVDA"]'));
 });
 test("manual drawings stay in ZENTRIX state and are bridged to Vela",()=>{
  for(const marker of ["userDrawings","function saveUserDrawings","function loadUserDrawings","function zentrixVelaDrawingRecords","...userDrawings","chart.drawings.add","chart.drawings.update","chart.drawings.remove"])assert.ok(app.includes(marker),"missing "+marker);
