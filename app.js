@@ -1640,7 +1640,7 @@ async function loadLatestAnalysis(symbol=selectedSymbol()){
 function restoreLiveStreamStatus(){
  if(!liveMarketSocket||liveMarketSocket.readyState!==WebSocket.OPEN||!liveStreamConnectedAtMs)return false;
  const route=resolveProviderRoute(selectedSymbol());
- const isBinance=activeChartProvider==="Binance"||(route?.browserDirectWs&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO");
+ const isBinance=activeChartProvider==="Binance";
  const age=liveLastTickAt?Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000)):null;
  if(isBinance){
   const binSym=route?.providerSymbols?.binance||selectedSymbol();
@@ -1686,7 +1686,7 @@ async function loadFeedStatus(){
     return;
   }
   if(selectedSymbol()==="NASDAQ"&&activeChartProvider==="BiQuote"){$("feed-pill").textContent="BIQUOTE · UNSUPPORTED";$("feed-pill").className="pill warn";$("feed-label").textContent="NASDAQ COMPOSITE NOT MAPPED";$("feed-detail").textContent="No verified BiQuote Nasdaq Composite symbol. USTEC is Nasdaq-100 and is not an equivalent substitute.";return;}
-  if(activeChartProvider==="Binance"||(route?.browserDirectRest&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO")){
+  if(activeChartProvider==="Binance"){
     if(restoreLiveStreamStatus())return;
     const snap=activeSnapshot?.symbol===selectedSymbol()&&activeSnapshot?.timeframe===activeTf?activeSnapshot:null;
     const ok=Boolean(snap?.barCount);
