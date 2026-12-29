@@ -2202,6 +2202,7 @@ async function runAnalysis(prompt){
   if(!chartActionFollowup&&overlayFollowup(prompt)){busy=false;$("send-analysis").disabled=false;return;}
   const wait=addMessage("assistant","ZENTRIX",marketMode?"Checking market data and preparing analysis…":feedProbeQuestion?"Checking the alternate market-data feed…":"Preparing a response…");wait.classList.add("is-loading");setAnalysisStage(marketMode?"Checking market data…":"Preparing response…",true);if(marketMode)setThinkingStep("data");
   try{
+    if(marketMode&&!zentrixVelaPreviewActive){throw new Error("Market analysis is blocked because the Vela chart has not loaded verified BiQuote candles. Refresh the chart and confirm its data status before asking for analysis. No SiftingIO or alternate-provider analysis will be used.");}
     if(chartAccessQuestion){wait.querySelector(".message-body").textContent=await getChartAccessAnswer(symbol);return;}
     if(feedProbeQuestion){
       const {data,error}=await supabase.functions.invoke("zentrix-biquote-test",{body:{}});
@@ -3086,16 +3087,20 @@ async function toggleZentrixVelaPreview(force = null) {
     const supported = Object.entries(BIQUOTE_SYMBOLS).map(([ticker,route])=>({ticker,route}));
     const provider = {
       async listSymbols() {
+        // Vela's provider registry removes the explicit "biquote:" prefix
+        // before calling getBars. listSymbols must therefore return bare tickers.
         return supported.map(({ticker,route})=>({
-          ticker:"biquote:"+route.symbol,
+          ticker:route.symbol,
           description:route.quoteBasis||ticker
         }));
       },
       async getBars(ticker, velaTimeframe, range = {}) {
-        const raw=String(ticker||"");
+        const raw=String(ticker||"").trim();
         const parts=raw.split(":");
-        const providerName=(parts[0]||"").toLowerCase();
-        const providerSymbol=(parts.slice(1).join(":")||"").toUpperCase();
+        // DataProvider.getBars receives the ticker WITHOUT its provider prefix.
+        // Accept a prefixed ticker defensively for direct/manual adapter calls.
+        const providerName=parts.length>1?(parts.shift()||"").toLowerCase():"biquote";
+        const providerSymbol=(parts.join(":")||"").toUpperCase();
         if(providerName!=="biquote")throw new Error("Vela refused non-BiQuote data source: "+raw);
         const match=supported.find(({route})=>route.symbol===providerSymbol);
         if(!match)throw new Error("Vela refused an unmapped BiQuote symbol: "+raw);
