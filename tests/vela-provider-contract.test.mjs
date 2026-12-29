@@ -179,13 +179,13 @@ test("actual Vela adapters expose bare tickers and preserve provider-specific hi
   assert.equal(selected.role,"primary");
   assert.equal(setMarketCalls[0].timeframe,"1");
   assert.equal(setMarketCalls[1].timeframe,"1");
+  const timeframeMap=[["5m","5"],["15m","15"],["30m","30m"],["1h","60"],["4h","240"],["1d","D"]];
+  for(const [appTf] of timeframeMap)await context.loadZentrixVelaMarket(chart,"XAUUSD",appTf);
+  assert.deepEqual(setMarketCalls.slice(2).map(call=>call.timeframe),timeframeMap.map(([,velaTf])=>velaTf));
   const pinned=await context.loadZentrixVelaMarket(chart,"XAUUSD","5m","BiQuote");
   assert.equal(pinned.provider,"BiQuote");
   assert.equal(setMarketCalls.at(-1).symbol,"biquote:XAUUSD");
   await assert.rejects(()=>context.loadZentrixVelaMarket(chart,"XAUUSD","5m","Binance"),/active ZENTRIX market source Binance has no verified route/);
-  const timeframeMap=[["5m","5"],["15m","15"],["30m","30m"],["1h","60"],["4h","240"],["1d","D"]];
-  for(const [appTf] of timeframeMap)await context.loadZentrixVelaMarket(chart,"XAUUSD",appTf);
-  assert.deepEqual(setMarketCalls.slice(2).map(call=>call.timeframe),timeframeMap.map(([,velaTf])=>velaTf));
   await assert.rejects(()=>providers.siftingio().getBars("biquote:XAUUSD","1",{}),/provider namespace mismatch/);
 });
 
