@@ -1564,7 +1564,7 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
       if(!completed?.ok)return null;
       const wanted=Array.isArray(timeframe)?timeframe:timeframe?[timeframe]:[activeTf];
       const done=Array.isArray(completed.timeframes)?completed.timeframes:completed.timeframe?[completed.timeframe]:[];
-      if(completed.symbol===symbol&&wanted.every(tf=>done.includes(tf)))return completed;
+      if(completed.vela&&completed.symbol===symbol&&wanted.every(tf=>done.includes(tf)))return completed;
       return syncMarket(symbol,reason,timeframe);
     }
     const now=Date.now();
