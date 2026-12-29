@@ -24,6 +24,7 @@ test("Vela market analysis uses its exact BiQuote chart snapshot", () => {
   const serverInvoke = source.indexOf('supabase.functions.invoke("zentrix-analyze"');
   assert.ok(guardedServerCall >= 0 && serverInvoke > guardedServerCall, "server SiftingIO analysis must not overwrite the BiQuote Vela payload");
   assert.match(route, /requiredFrames\.filter\(tf=>tf!==requestedTimeframe\)/, "timeframe requests must use the timeframe captured when analysis began");
+  assert.match(route, /analyzeMultiTimeframe\(symbol,tfBars,\{activeTimeframe:requestedTimeframe,skipFreshness:false\}\)/, "MTF analysis must use the captured timeframe, not a later UI selection");
   assert.match(route, /selectedSymbol\(\)!==symbol\|\|activeTf!==requestedTimeframe/, "discard results if the user changes market or timeframe mid-request");
 });
 
