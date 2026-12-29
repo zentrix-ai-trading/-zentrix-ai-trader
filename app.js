@@ -43,12 +43,12 @@ import {
 
 const $ = id => document.getElementById(id);
 
-// Public-facing market-data branding: providers remain internal implementation details.
-// Only rendered UI text/labels are rebranded; routing, diagnostics and source metadata stay intact.
+// ZENTRIX is the only public-facing market-data brand. Provider identities remain
+// internal to routing, validation and audit metadata; never rewrite data or symbols.
 const ZENTRIX_PROVIDER_BRAND_RULES = [
   /SiftingIO/gi,
   /BiQuote/gi,
-  /Binance(?:\s+Public(?:\s+Vision)?)?/gi,
+  /Binance(?:\\s+Public(?:\\s+Vision)?)?/gi,
 ];
 function brandZentrixVisibleText(value) {
   let branded = String(value ?? "");
@@ -57,43 +57,38 @@ function brandZentrixVisibleText(value) {
 }
 function applyZentrixProviderBranding(root = document.body) {
   if (!root) return;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode(node) {
-      const parent = node.parentElement;
-      if (!parent || /^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|INPUT)$/i.test(parent.tagName)) return NodeFilter.FILTER_REJECT;
-      return /SiftingIO|BiQuote|Binance/i.test(node.nodeValue || "") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
-    }
-  });
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = [];
-  while (walker.nextNode()) nodes.push(walker.currentNode);
+  while (walker.nextNode()) {
+    const node = walker.currentNode, parent = node.parentElement;
+    if (parent && !/^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|INPUT)$/i.test(parent.tagName) &&
+        /SiftingIO|BiQuote|Binance/i.test(node.nodeValue || "")) nodes.push(node);
+  }
   for (const node of nodes) node.nodeValue = brandZentrixVisibleText(node.nodeValue);
-  if (root.nodeType === Node.ELEMENT_NODE) {
-    for (const attr of ["title", "aria-label", "data-tooltip"]) {
-      const value = root.getAttribute?.(attr);
-      if (value && /SiftingIO|BiQuote|Binance/i.test(value)) root.setAttribute(attr, brandZentrixVisibleText(value));
-    }
+  const elements = root.nodeType === Node.ELEMENT_NODE ? [root, ...root.querySelectorAll("*")] : [...root.querySelectorAll("*")];
+  for (const element of elements) for (const attr of ["title","aria-label","data-tooltip"]) {
+    const value=element.getAttribute?.(attr);
+    if(value&&/SiftingIO|BiQuote|Binance/i.test(value))element.setAttribute(attr,brandZentrixVisibleText(value));
   }
 }
 if (typeof document !== "undefined" && document.body) {
   applyZentrixProviderBranding();
   const zentrixBrandObserver = new MutationObserver(records => {
     for (const record of records) {
-      if (record.type === "characterData") {
-        if (/SiftingIO|BiQuote|Binance/i.test(record.target.nodeValue || "")) {
-          record.target.nodeValue = brandZentrixVisibleText(record.target.nodeValue);
-        }
-      } else {
-        for (const node of record.addedNodes || []) {
-          if (node.nodeType === Node.TEXT_NODE) {
-            if (/SiftingIO|BiQuote|Binance/i.test(node.nodeValue || "")) node.nodeValue = brandZentrixVisibleText(node.nodeValue);
-          } else if (node.nodeType === Node.ELEMENT_NODE) {
-            applyZentrixProviderBranding(node);
-          }
+      if(record.type==="characterData"&&/SiftingIO|BiQuote|Binance/i.test(record.target.nodeValue||"")){
+        record.target.nodeValue=brandZentrixVisibleText(record.target.nodeValue);
+      }else if(record.type==="attributes"){
+        const value=record.target.getAttribute(record.attributeName);
+        if(value&&/SiftingIO|BiQuote|Binance/i.test(value))record.target.setAttribute(record.attributeName,brandZentrixVisibleText(value));
+      }else{
+        for(const node of record.addedNodes||[]){
+          if(node.nodeType===Node.TEXT_NODE&&/SiftingIO|BiQuote|Binance/i.test(node.nodeValue||""))node.nodeValue=brandZentrixVisibleText(node.nodeValue);
+          else if(node.nodeType===Node.ELEMENT_NODE)applyZentrixProviderBranding(node);
         }
       }
     }
   });
-  zentrixBrandObserver.observe(document.body, { subtree: true, childList: true, characterData: true });
+  zentrixBrandObserver.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["title","aria-label","data-tooltip"]});
 }
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
@@ -292,6 +287,7 @@ let zentrixVelaCursorState = null;
 let zentrixVelaViewportState = null;
 let zentrixVelaCrosshairOff = null;
 let zentrixVelaViewportOff = null;
+let zentrixVelaMarketOff = null;
 let zentrixVelaSyncQueued = false;
 
 function buildConversationChartContext(symbol){
@@ -3418,6 +3414,40 @@ async function syncZentrixVelaMarket() {
     return {ok:false,reason:String(error?.message||error)};
   }
 }
+function bindZentrixVelaNativeMarketEvents(){
+  zentrixVelaMarketOff?.();
+  const chart=zentrixVelaChart();
+  if(!chart?.on)return;
+  const timeframeMap={"1":"1m","5":"5m","15":"15m","30":"30m","30m":"30m","60":"1h","240":"4h","D":"1d","1D":"1d","1m":"1m","5m":"5m","15m":"15m","1h":"1h","4h":"4h","1d":"1d"};
+  const providerNames={siftingio:"SiftingIO",biquote:"BiQuote",binance:"Binance"};
+  zentrixVelaMarketOff=chart.on("market:changed",event=>{
+    const nextTf=timeframeMap[String(event?.timeframe||"")];
+    if(!nextTf||nextTf===activeTf)return;
+    const symbol=selectedSymbol(),prefix=String(event?.symbol||"").split(":")[0].toLowerCase();
+    const provider=providerNames[prefix],result=zentrixVelaBarsCache.get(symbol+"|"+nextTf)?.result;
+    if(!provider||!result?.ok||result.provider!==provider||!Array.isArray(result.closedCandles)||result.closedCandles.length<20){
+      console.error("[ZENTRIX native timeframe] Matching validated snapshot unavailable",{symbol,timeframe:nextTf,provider,event});
+      const status=$("vela-preview-status");if(status)status.textContent="ZENTRIX · TIMEFRAME DATA NOT VERIFIED · "+symbol+" · "+nextTf;
+      return;
+    }
+    activeTf=nextTf;activeChartProvider=result.provider;
+    activeSnapshot=buildMarketDataSnapshot({symbol,timeframe:nextTf,provider:result.provider,providerSymbol:result.providerSymbol,quoteBasis:result.quoteBasis,closedCandles:result.closedCandles,formingCandle:result.formingCandle,rejectedCount:result.rejected||0});
+    currentBars=activeSnapshot.closedCandles;liveCandle=activeSnapshot.formingCandle;barTimes=currentBars.map(bar=>bar.time);
+    chartHasData=currentBars.length>0;liveChartContext=symbol+"|"+nextTf;mtfBarsCache[symbol+":"+nextTf]=currentBars.slice(-180);
+    loadUserDrawings();runLocalAnalysisForActiveChart(false);connectZentrixVelaContextBridge();
+    const drawings=syncZentrixDrawingsToVela();if(!drawings.ok)console.warn("[ZENTRIX native timeframe] Drawing sync pending:",drawings.reason);
+    const price=activeSnapshot.formingCandle?.close??activeSnapshot.latestPrice;
+    $("chart-symbol").textContent=symbol;
+    $("chart-price").textContent=Number.isFinite(Number(price))?Number(price).toLocaleString("en-US",{maximumFractionDigits:6}):"—";
+    $("chart-meta").textContent=tfLabels[nextTf]+" · "+activeSnapshot.barCount+" validated candles";
+    $("chart-time").textContent="ZENTRIX · "+symbol+" · "+nextTf;
+    $("feed-pill").textContent="ZENTRIX · "+(activeSnapshot.isFresh?"FRESH":"STALE");$("feed-pill").className="pill "+(activeSnapshot.isFresh?"good":"warn");
+    $("feed-label").textContent="ZENTRIX VERIFIED MARKET DATA";
+    $("feed-detail").textContent="Validated "+symbol+" reference data · "+activeSnapshot.barCount+" closed candles · freshness checked.";
+    const status=$("vela-preview-status");if(status)status.textContent="ZENTRIX · "+symbol+" · "+nextTf+" · "+activeSnapshot.barCount+" validated candles.";
+    updateAIContextPill();void connectLiveMarketStream();scheduleChatSave();
+  });
+}
 let zentrixVelaStartupPromise=null;
 async function toggleZentrixVelaPreview(force=null){
   if(zentrixVelaPreviewActive)return {ok:true,alreadyActive:true};
@@ -3460,10 +3490,24 @@ async function performZentrixVelaPreviewStartup(force = null) {
     velaHost.replaceChildren();velaHost.hidden=false;
     zentrixVelaPreview=new VelaWorkspace("#vela-chart-host",{
       layout:false,symbol:candidates[0].key+":"+candidates[0].providerSymbol,timeframe,bars:500,live:true,
-      theme:"dark",persist:false,providers:createZentrixVelaProviders()
+      theme:"dark",timezone:"Asia/Kolkata",timeframes:["1m","5m","15m","30m","1h","4h","1d"],
+      persist:false,providers:createZentrixVelaProviders()
     });
     await zentrixVelaPreview.chart.ready();
-    try{zentrixVelaPreview.chart.renderer?.set?.("attribution",false);}catch(error){console.warn("[ZENTRIX chart attribution]",error);}
+    try{
+      const renderer=zentrixVelaPreview.chart.renderer;
+      if(renderer?.supports?.("countdown"))renderer.set("countdown",true);
+      if(renderer?.supports?.("priceLabel"))renderer.set("priceLabel",true);
+      if(renderer?.supports?.("attribution"))renderer.set("attribution",false);
+    }catch(error){console.warn("[ZENTRIX Vela native chart settings]",error);}
+    try{
+      const state=zentrixVelaPreview.getState?.();
+      if(state?.charts?.length){
+        state.charts=state.charts.map(cell=>({...cell,statuslineParts:{...(cell.statuslineParts||{}),market:false}}));
+        zentrixVelaPreview.applyState?.(state);
+      }
+    }catch(error){console.warn("[ZENTRIX Vela status-line branding]",error);}
+    bindZentrixVelaNativeMarketEvents();
     let selected=await loadZentrixVelaMarket(zentrixVelaPreview.chart,symbol,startupTimeframe);
     for(let attempt=0;attempt<3;attempt++){
       const latestSymbol=selectedSymbol(),latestTimeframe=activeTf;
