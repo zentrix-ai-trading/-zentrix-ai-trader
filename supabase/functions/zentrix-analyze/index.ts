@@ -572,6 +572,16 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    if (body?.mode === "market") {
+      return reply({
+        error: "Server-side market analysis is paused because it does not yet consume the exact validated BiQuote snapshot displayed by Vela.",
+        code: "BIQUOTE_SNAPSHOT_REQUIRED",
+        provider: "BiQuote",
+        chart_engine: "Vela",
+        instruction: "Refresh the Vela chart and run analysis from its verified BiQuote snapshot. No legacy market_data provider is used."
+      }, 409);
+    }
+
     const openRouterConfigured = body?.skip_ai !== true && Boolean(Deno.env.get("OPENROUTER_API_KEY"));
 
 
