@@ -57,7 +57,8 @@ test("BiQuote is the sole active market-data route; legacy sync is not called by
   assert.match(appSource,/function createZentrixVelaProviders\(\)/);
   assert.match(appSource,/if\(provider!=="BiQuote"\)throw new Error/);
   assert.match(appSource,/connectBiQuoteSignalR\(\[biQuoteSymbol\]/);
-  assert.doesNotMatch(appSource,/force_provider:"SiftingIO"/);
+  const velaAdapter=appSource.slice(appSource.indexOf("function createZentrixVelaProviders()"),appSource.indexOf("async function loadZentrixVelaMarket"));
+  assert.doesNotMatch(velaAdapter,/SiftingIO|siftingio|Binance|binance/);
   assert.doesNotMatch(appSource,/buildBinanceKlineStreamUrl\(symbol/);
 });
 
