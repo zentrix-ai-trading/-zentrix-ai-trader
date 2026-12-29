@@ -3286,7 +3286,8 @@ async function toggleZentrixVelaPreview(force = null) {
   if(!button||!legacyHost||!velaHost||!currentSession)return {ok:false,reason:"Authenticated chart workspace is not ready."};
   if(!enable)return {ok:false,reason:"Vela is the only active chart engine; legacy rendering remains disabled."};
   if(zentrixVelaPreviewActive)return {ok:true,alreadyActive:true};
-  const symbol=selectedSymbol(),candidates=resolveZentrixVelaProviderCandidates(symbol);
+  let symbol=selectedSymbol(),startupTimeframe=activeTf;
+  const candidates=resolveZentrixVelaProviderCandidates(symbol);
   if(!candidates.length){const reason=symbol+" has no verified primary or explicitly mapped fallback provider.";if(status){status.hidden=false;status.textContent=reason;}return {ok:false,reason};}
   const tfMap={"1m":"1","5m":"5","15m":"15","30m":"30","1h":"60","4h":"240","1d":"D"};
   const timeframe=tfMap[activeTf];
@@ -3301,7 +3302,14 @@ async function toggleZentrixVelaPreview(force = null) {
     });
     await zentrixVelaPreview.chart.ready();
     try{zentrixVelaPreview.chart.renderer?.set?.("attribution",false);}catch(error){console.warn("[ZENTRIX chart attribution]",error);}
-    const selected=await loadZentrixVelaMarket(zentrixVelaPreview.chart,symbol,activeTf);
+    let selected=await loadZentrixVelaMarket(zentrixVelaPreview.chart,symbol,startupTimeframe);
+    for(let attempt=0;attempt<3;attempt++){
+      const latestSymbol=selectedSymbol(),latestTimeframe=activeTf;
+      if(latestSymbol===symbol&&latestTimeframe===startupTimeframe)break;
+      symbol=latestSymbol;startupTimeframe=latestTimeframe;
+      selected=await loadZentrixVelaMarket(zentrixVelaPreview.chart,symbol,startupTimeframe);
+    }
+    if(symbol!==selectedSymbol()||startupTimeframe!==activeTf)throw new Error("Market or timeframe kept changing during Vela startup; the chart was not marked ready.");
     const result=selected.cached.result;
     activeChartProvider=result.provider;
     activeSnapshot=buildMarketDataSnapshot({symbol,timeframe:activeTf,provider:result.provider,providerSymbol:result.providerSymbol,quoteBasis:result.quoteBasis,closedCandles:result.closedCandles,formingCandle:result.formingCandle,rejectedCount:result.rejected||0});
