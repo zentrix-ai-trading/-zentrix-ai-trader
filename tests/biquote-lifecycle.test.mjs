@@ -2,24 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolveProviderRoute } from "../provider-router.js";
-const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
-test("BiQuote cache is accepted only for the selected provider", () => {
-  assert.match(app, /if\(route\?\.primaryProvider==="BiQuote"&&entry\.provider!=="BiQuote"\)return false;/);
-  assert.match(app, /if\(route\?\.primaryProvider==="SiftingIO"&&entry\.provider!=="SiftingIO"\)return false;/);
-  assert.equal(resolveProviderRoute("XAUUSD").primaryProvider, "SiftingIO");
-  assert.equal(resolveProviderRoute("XAUUSD").fallbackProvider, "BiQuote");
+const app=readFileSync(new URL("../app.js",import.meta.url),"utf8");
+
+test("Vela accepts only BiQuote snapshots for mapped markets",()=>{
+  assert.match(app,/if\(route\?\.primaryProvider==="BiQuote"&&entry\.provider!=="BiQuote"\)return false/);
+  for(const symbol of ["XAUUSD","EURUSD","BTCUSD","US100"])assert.equal(resolveProviderRoute(symbol).primaryProvider,"BiQuote");
 });
-test("BiQuote stream selection is route-authoritative and fallback-only", () => {
-  assert.match(app, /if\(activeChartProvider==="BiQuote"&&resolveBiQuoteSymbol\(symbol\)\)\{/);
-  assert.match(app, /const biQuoteSymbol=route\?\.fallbackBiQuoteSymbol\|\|route\?\.providerSymbols\?\.biquote\|\|biSpec\.symbol/);
+test("BiQuote SignalR is the only active live market stream",()=>{
+  assert.match(app,/connectBiQuoteSignalR\(\[biQuoteSymbol\]/);
+  assert.match(app,/if\(activeChartProvider!=="BiQuote"\)\{closeLiveMarketStream\(false\);return;\}/);
+  assert.match(app,/provider:tick\.provider\|\|"BiQuote"/);
 });
-test("feed status follows the selected provider", () => {
-  assert.match(app, /async function loadFeedStatus\(\)\{[\s\S]*?if\(activeChartProvider==="BiQuote"&&resolveBiQuoteSymbol\(selectedSymbol\(\)\)\)\{/);
-  const feedStart=app.indexOf("async function loadFeedStatus()");
-  const feedEnd=app.indexOf("\nconst SIFTINGIO_FUNDAMENTALS_SYMBOLS",feedStart);
-  const feed=app.slice(feedStart,feedEnd===-1?undefined:feedEnd);
-  assert.ok(feed.includes('if(activeChartProvider==="Binance"){'));
-  assert.equal(feed.includes('route?.browserDirectRest&&route.primaryProvider==="Binance"'),false);
-  assert.equal(resolveProviderRoute("BTCUSD").primaryProvider, "Binance");
-  assert.equal(resolveProviderRoute("EURUSD").primaryProvider, "SiftingIO");
+test("feed status never labels a BiQuote connection as another provider",()=>{
+  const start=app.indexOf("function restoreLiveStreamStatus()");
+  const end=app.indexOf("async function loadFeedStatus()",start);
+  const fn=app.slice(start,end);
+  assert.match(fn,/activeChartProvider!=="BiQuote"/);
+  assert.match(fn,/BIQUOTE SIGNALR · WAITING FOR FIRST TICK/);
+  assert.doesNotMatch(fn,/SiftingIO|Binance/);
 });
