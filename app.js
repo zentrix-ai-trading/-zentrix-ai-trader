@@ -3297,7 +3297,7 @@ async function loadZentrixVelaMarket(chart,symbol,timeframe){
       }catch(error){
         candidateError=error;
         const message=error?.message||String(error);
-        const transient=/network|timeout|temporar|429|502|503|504|fetch failed|connection reset|socket/i.test(message);
+        const transient=/network|timeout|temporar|408|429|500|502|503|504|fetch failed|connection reset|socket|ECONNRESET|ETIMEDOUT/i.test(message);
         if(attempt===0&&transient){await new Promise(resolve=>setTimeout(resolve,300));continue;}
         break;
       }
