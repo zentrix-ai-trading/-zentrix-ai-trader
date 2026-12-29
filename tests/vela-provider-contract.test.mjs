@@ -39,6 +39,8 @@ test("Vela startup and market switches wait for history and require validated ba
   assert.match(app,/velaHost\.style\.visibility="hidden"/);
   assert.match(app,/activeChartProvider===cachedResult\.provider&&mapped\.internal===selectedSymbol\(\)/);
   assert.match(app,/zentrixVelaBarsCache\.delete\(symbol\+"\|"+timeframe\)/);
+  assert.match(app,/cached\?\.result\?\.provider!==candidate\.provider\|\|cached\?\.result\?\.providerSymbol!==candidate\.providerSymbol/);
+  assert.match(app,/velaEntryRaw\?\.result\?\.provider===activeChartProvider/);
   assert.match(app,/NO VERIFIED PROVIDER DATA/);
 
 });
