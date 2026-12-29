@@ -2983,7 +2983,7 @@ async function syncZentrixVelaMarket() {
     return {ok:false,reason:message};
   }
   const generation=++zentrixVelaMarketChangeGeneration,status=$("vela-preview-status");
-  if(status)status.textContent="Switching Vela to "+symbol+" · "+activeTf+"…";
+  if(status)status.textContent="ZENTRIX · "+symbol+" · "+activeTf;
   try{
     await chart.setMarket({symbol:primary.toLowerCase()+":"+providerSymbol,timeframe});
     await chart.historyComplete();
@@ -3034,7 +3034,7 @@ async function toggleZentrixVelaPreview(force = null) {
   if (!timeframe) { if (status) { status.hidden = false; status.textContent = "Unsupported Vela timeframe: " + activeTf; } return; }
   button.disabled = true;
   button.textContent = "Loading Vela…";
-  if (status) { status.hidden = false; status.textContent = "Starting Vela chart · " + symbol + " · " + activeTf + " using "+primary+" primary data."; }
+  if (status) { status.hidden = true; }
   try {
     const { VelaWorkspace } = await import("https://esm.sh/@luxalgo/vela@0.11.7/workspace?bundle");
     const primaryRoutes = ["XAUUSD","XAGUSD","EURUSD","GBPUSD","BTCUSD","ETHUSD","NVDA"]
@@ -3114,12 +3114,12 @@ async function toggleZentrixVelaPreview(force = null) {
     legacyHost.hidden = true;
     $("multi-chart-grid")?.classList.add("hidden");
     document.querySelector(".chart-panel")?.classList.add("vela-active");
-    $("chart-time").textContent="VELA · "+symbol+" · "+activeTf+" · HISTORICAL DATA LOADED";
-    $("chart-meta").textContent="VELA · "+route.primaryProvider+" · "+symbol+" · "+activeTf;
-    $("feed-pill").textContent="VELA CHART · "+route.primaryProvider;
+    $("chart-time").textContent="ZENTRIX · "+symbol+" · "+activeTf;
+    $("chart-meta").textContent="ZENTRIX · "+symbol+" · "+activeTf;
+    $("feed-pill").textContent="ZENTRIX CHART READY";
     $("feed-pill").className="pill good";
-    $("feed-label").textContent="VELA CHART ACTIVE";
-    $("feed-detail").textContent="Vela is rendering the chart. Candle source: "+route.primaryProvider+". Live candle status is shown only when a verified live update is received.";
+    $("feed-label").textContent="ZENTRIX CHART ACTIVE";
+    $("feed-detail").textContent="Chart workspace is ready. Candle availability and freshness are validated before analysis.";
     setZentrixVelaPreviewControls(false);
     button.setAttribute("aria-pressed","true");
     button.textContent = "Back to ZENTRIX chart";
