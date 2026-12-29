@@ -287,6 +287,18 @@ let zentrixVelaCursorState = null;
 let zentrixVelaViewportState = null;
 let zentrixVelaCrosshairOff = null;
 let zentrixVelaViewportOff = null;
+const zentrixVelaLiveSubscriptions = new Set();
+function emitZentrixVelaLiveBar(providerKey,internalSymbol,interval,bar){
+  const providerName=providerKey==="siftingio"?"SiftingIO":providerKey==="biquote"?"BiQuote":"Binance";
+  const payload={time:Number(bar.time)*1000,open:Number(bar.open),high:Number(bar.high),low:Number(bar.low),close:Number(bar.close),...(Number.isFinite(Number(bar.volume))?{volume:Number(bar.volume)}:{})};
+  if(!Number.isFinite(payload.time)||![payload.open,payload.high,payload.low,payload.close].every(Number.isFinite))return false;
+  let delivered=false;
+  for(const subscription of [...zentrixVelaLiveSubscriptions]){
+    if(subscription.provider!==providerName||subscription.internal!==internalSymbol||subscription.timeframe!==interval)continue;
+    try{subscription.onBar(payload);delivered=true;}catch(error){console.warn("[ZENTRIX Vela live subscription]",error);}
+  }
+  return delivered;
+}
 let zentrixVelaMarketOff = null;
 let zentrixVelaLoadStartOff = null;
 let zentrixVelaLoadEndOff = null;
@@ -718,6 +730,7 @@ async function connectLiveMarketStream(){
         }else{
           liveCandle={...bar,partial:false};
         }
+        emitZentrixVelaLiveBar("binance",symbol,wsTf,bar);
         try{
           candleSeries?.update({time:bar.time,open:bar.open,high:bar.high,low:bar.low,close:bar.close});
           if(!barTimes.length||barTime>barTimes[barTimes.length-1])barTimes.push(barTime);
@@ -817,6 +830,7 @@ function applyLiveTick(tick){
     try{candleSeries.update({time:liveCandle.time,open:liveCandle.open,high:liveCandle.high,low:liveCandle.low,close:liveCandle.close});}
     catch(error){if(!zentrixVelaPreviewActive)return;console.warn("[ZENTRIX live tick] legacy series update skipped while Vela is active",error);}
   }
+  emitZentrixVelaLiveBar(String(activeChartProvider||"SiftingIO").toLowerCase(),selectedSymbol(),activeTf,{...liveCandle});
   if(!barTimes.length||bucket>barTimes[barTimes.length-1])barTimes.push(bucket);
   // Keep closed candles strictly separate from the live forming candle in activeSnapshot
   const tickRoute=resolveProviderRoute(selectedSymbol());
@@ -3250,6 +3264,15 @@ function createZentrixVelaProviders() {
         prefix:"ZENTRIX",
         description:item.internal+" · "+(item.role==="primary"?"primary":"explicit fallback")
       }));
+    },
+    subscribe(ticker,velaTimeframe,onBar){
+      const providerSymbol=String(ticker||"").toUpperCase();
+      const mapped=symbolsByProvider[key].get(providerSymbol);
+      const interval=intervalMap[String(velaTimeframe)];
+      if(!mapped||!interval||typeof onBar!=="function")return ()=>{};
+      const subscription={provider:key==="siftingio"?"SiftingIO":key==="biquote"?"BiQuote":"Binance",internal:mapped.internal,timeframe:interval,onBar};
+      zentrixVelaLiveSubscriptions.add(subscription);
+      return ()=>zentrixVelaLiveSubscriptions.delete(subscription);
     },
     async getBars(ticker,velaTimeframe,range={}){
       const raw=String(ticker||"").trim();
