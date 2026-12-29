@@ -49,7 +49,8 @@ test("Vela history requests use BiQuote only and cache validated candles",()=>{
   assert.match(app,/if\(provider!=="BiQuote"\)throw new Error\("BiQuote is the only enabled ZENTRIX market-data provider/);
   assert.match(app,/const result=await fetchBiQuoteCandles\(mapped\.internal,interval,limit\)/);
   assert.match(app,/zentrixVelaBarsCache\.set\(mapped\.internal\+"\|"\+interval/);
-  assert.doesNotMatch(app,/force_provider:"SiftingIO"/);
+  const velaAdapter=app.slice(app.indexOf("function createZentrixVelaProviders()"),app.indexOf("async function loadZentrixVelaMarket"));
+  assert.doesNotMatch(velaAdapter,/SiftingIO|siftingio|Binance|binance/);
 });
 
 test("live stream connection is BiQuote SignalR only",()=>{
