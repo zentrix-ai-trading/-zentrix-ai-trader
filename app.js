@@ -2289,21 +2289,25 @@ async function runAnalysis(prompt){
            ?"Binance snapshot loaded with missing timeframe(s): "+failedTfs.join(", ")+". Running transparent analysis on verified Binance candles only…"
            :"All seven "+activeRoute.providerSymbols.binance+" timeframes loaded from Binance Public Vision. Zero SiftingIO / Supabase BTC/USD mixed.";
        }else if(zentrixVelaPreviewActive){
-         // Vela and analysis must consume the same BiQuote snapshot. Never refresh
-         // SiftingIO behind a BiQuote chart and then compare unrelated prices.
+         // Analysis must use the exact provider and quote basis currently displayed by Vela.
          const activeKey=symbol+"|"+requestedTimeframe;
          const activeEntry=zentrixVelaBarsCache.get(activeKey);
          const maxAge=Math.max(120000,tfMaxAgeMs[requestedTimeframe]||120000);
+         const selectedProvider=activeEntry?.result?.provider||activeChartProvider;
          if(!activeEntry?.result?.ok||!activeEntry.result.closedCandles?.length||Date.now()-activeEntry.storedAt>maxAge){
-           wait.querySelector(".message-body").textContent="BiQuote chart snapshot is missing or stale for "+symbol+" "+requestedTimeframe+". Refresh the Vela chart first; no alternate provider will be substituted.";
+           wait.querySelector(".message-body").textContent=selectedProvider+" chart snapshot is missing or stale for "+symbol+" "+requestedTimeframe+". Refresh the Vela chart first; no alternate provider will be substituted.";
            return;
          }
-         setAnalysisStage("Loading BiQuote multi-timeframe evidence for "+symbol+"…",true);
-         wait.querySelector(".message-body").textContent="Using the exact validated BiQuote candles already loaded by Vela, then checking the other six timeframes from BiQuote only…";
-         const results=await Promise.all(requiredFrames.filter(tf=>tf!==requestedTimeframe).map(async tf=>{
-           try{return {tf,res:await fetchBiQuoteCandles(symbol,tf,250)};}
-           catch(error){return {tf,res:{ok:false,error:error?.message||"network error"}};}
-         }));
+         setAnalysisStage("Loading "+selectedProvider+" multi-timeframe evidence for "+symbol+"…",true);
+         wait.querySelector(".message-body").textContent="Using the exact validated "+selectedProvider+" candles already loaded by Vela, then checking the other timeframes from the same provider only…";
+         const results=[];
+         for(const tf of requiredFrames.filter(frame=>frame!==requestedTimeframe)){
+           try{
+             const res=await fetchZentrixProviderHistory(selectedProvider,symbol,tf,250);
+             if(res.provider!==selectedProvider)throw new Error("Provider mismatch: requested "+selectedProvider+", received "+res.provider);
+             results.push({tf,res});
+           }catch(error){results.push({tf,res:{ok:false,error:error?.message||"provider request failed"}});}
+         }
          if(selectedSymbol()!==symbol||activeTf!==requestedTimeframe){
            wait.querySelector(".message-body").textContent="Market or timeframe changed while analysis was loading. The result was discarded; analyse the newly selected chart again.";
            return;
@@ -2311,14 +2315,13 @@ async function runAnalysis(prompt){
          const tfBars={[requestedTimeframe]:activeEntry.result.closedCandles};
          const failedTfs=[];
          for(const {tf,res} of results){
-           if(res?.ok&&res.closedCandles?.length)tfBars[tf]=res.closedCandles;
-           else failedTfs.push(tf+" ("+(res?.error||"no validated closed candles")+")");
+           if(res?.ok&&res.provider===selectedProvider&&res.closedCandles?.length)tfBars[tf]=res.closedCandles;
+           else failedTfs.push(tf+" ("+(res?.error||"no validated "+selectedProvider+" closed candles")+")");
          }
-         // The active chart timeframe is mandatory. Other missing frames remain
-         // explicitly missing in the MTF engine and can never be filled from SiftingIO.
-         activeChartProvider="BiQuote";
+         // Never fill missing timeframes with another provider or quote basis.
+         activeChartProvider=selectedProvider;
          activeSnapshot=buildMarketDataSnapshot({
-           symbol,timeframe:requestedTimeframe,provider:"BiQuote",
+           symbol,timeframe:requestedTimeframe,provider:selectedProvider,
            providerSymbol:activeEntry.result.providerSymbol,
            quoteBasis:activeEntry.result.quoteBasis,
            closedCandles:activeEntry.result.closedCandles,
@@ -2326,7 +2329,7 @@ async function runAnalysis(prompt){
            rejectedCount:activeEntry.result.rejected||0,
          });
          if(!activeSnapshot.barCount){
-           wait.querySelector(".message-body").textContent="BiQuote returned no validated closed candles for the active chart. Analysis aborted.";
+           wait.querySelector(".message-body").textContent=selectedProvider+" returned no validated closed candles for the active chart. Analysis aborted.";
            return;
          }
          currentBars=activeSnapshot.closedCandles;
@@ -2336,11 +2339,14 @@ async function runAnalysis(prompt){
          localMtfAnalysis=analyzeMultiTimeframe(symbol,tfBars,{activeTimeframe:requestedTimeframe,skipFreshness:false});
          if(failedTfs.length)localMtfAnalysis.missing_timeframes=[...new Set([...(localMtfAnalysis.missing_timeframes||[]),...failedTfs])];
          data=buildSnapshotAnalysisPayload(activeSnapshot,localMtfAnalysis,tfBars);
-         data.analysis.source_validation.trusted_for_trade_analysis=false;
-         data.analysis.source_validation.note="BiQuote indicative reference data. It is not an executable broker quote and is not approved for trade qualification.";
+         if(selectedProvider==="BiQuote"){
+           data.analysis.source_validation.trusted_for_trade_analysis=false;
+           data.analysis.source_validation.note="BiQuote indicative reference data. It is not an executable broker quote and is not approved for trade qualification.";
+         }
          wait.querySelector(".message-body").textContent=failedTfs.length
-           ?"BiQuote active chart snapshot verified. Missing timeframe(s): "+failedTfs.join(", ")+". Analysis is partial; no SiftingIO fallback was used."
-           :"All seven timeframes loaded from BiQuote. The active chart and analysis share the same validated snapshot. Trade qualification remains blocked because this is indicative reference data.";
+           ?selectedProvider+" active chart snapshot verified. Missing timeframe(s): "+failedTfs.join(", ")+". Analysis is partial; no other provider was mixed."
+           : "All required timeframes loaded from "+selectedProvider+". The active chart and analysis share the same provider and quote basis."+(selectedProvider==="BiQuote"?" Trade qualification remains blocked because this is indicative reference data.":"");
+
        }else{
          setAnalysisStage("Refreshing all seven timeframes for "+symbol+"…",true);
          wait.querySelector(".message-body").textContent="Checking and refreshing the required timeframe set…";
@@ -3030,6 +3036,39 @@ function setZentrixVelaPreviewControls(disabled) {
   // Keep market and timeframe selectors usable; they are bridged to Vela.
   const selectors = ["#chart-refresh", ".drawing-toolbar button", "#ai-scan-chart", ".ai-layer-strip button"];
   for (const selector of selectors) document.querySelectorAll(selector).forEach(control => { control.disabled = disabled; });
+}
+async function fetchZentrixProviderHistory(provider,symbol,timeframe,limit=350) {
+  if(provider==="BiQuote"){
+    const result=await fetchBiQuoteCandles(symbol,timeframe,limit);
+    if(!result?.ok)throw new Error(result?.error||"BiQuote returned no validated candles.");
+    return {...result,provider:"BiQuote",providerSymbol:result.providerSymbol||resolveBiQuoteSymbol(symbol)?.symbol,quoteBasis:result.quoteBasis||resolveBiQuoteSymbol(symbol)?.quoteBasis};
+  }
+  if(provider==="Binance"){
+    const result=await fetchBinanceCandles(symbol,timeframe,limit);
+    if(!result?.ok)throw new Error(result?.error||"Binance returned no validated candles.");
+    const route=resolveProviderRoute(symbol);
+    return {...result,provider:"Binance",providerSymbol:result.providerSymbol||route?.providerSymbols?.binance,quoteBasis:result.quoteBasis||route?.quoteBasis||"Binance public spot reference"};
+  }
+  if(provider!=="SiftingIO")throw new Error("Unsupported ZENTRIX provider: "+provider);
+  const query=()=>supabase.from("market_data")
+    .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
+    .eq("instrument_symbol",symbol).eq("timeframe",timeframe)
+    .filter("raw_metadata->>provider_name","eq","SiftingIO")
+    .order("observed_at",{ascending:false}).limit(limit);
+  let {data,error}=await query();
+  if(error)throw new Error("SiftingIO history query failed: "+error.message);
+  let validated=validateClosedCandles(data||[],timeframe);
+  if(!validated.bars.length){
+    const sync=await supabase.functions.invoke("zentrix-price-sync",{body:{symbol,timeframe,force_provider:"SiftingIO"}});
+    if(sync.error||sync.data?.ok!==true)throw new Error(sync.error?.message||sync.data?.error||"SiftingIO sync did not confirm success.");
+    const retry=await query();
+    if(retry.error)throw new Error("SiftingIO history retry failed: "+retry.error.message);
+    data=retry.data||[];
+    validated=validateClosedCandles(data,timeframe);
+  }
+  if(!validated.bars.length)throw new Error("SiftingIO returned no validated "+symbol+" "+timeframe+" candles.");
+  const route=resolveProviderRoute(symbol);
+  return {ok:true,provider:"SiftingIO",providerSymbol:route?.providerSymbols?.siftingio||symbol,quoteBasis:route?.quoteBasis||"SiftingIO aggregated reference",closedCandles:validated.bars,formingCandle:null,rejected:validated.rejected.length,duplicatesRemoved:validated.duplicatesRemoved};
 }
 function resolveZentrixVelaProviderCandidates(symbol) {
   const route=resolveProviderRoute(symbol);
