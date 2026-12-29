@@ -15,10 +15,10 @@ test("original market and timeframe controls remain available",()=>{
  for(const tf of ["1m","5m","15m","30m","1h","4h","1d"])assert.match(html,new RegExp('data-tf="'+tf+'"'),tf);
  assert.match(app,/\$\("symbol"\)\.addEventListener\("change"/);
  assert.match(app,/\$\("timeframes"\)\.addEventListener\("click"/);
- assert.ok(app.includes("providers:{biquote:()=>provider}"));
- assert.ok(app.includes('symbol:"biquote:"+spec.symbol'));
- assert.ok(app.includes("fetchBiQuoteCandles(match.ticker,interval,requestedLimit)"));
- assert.ok(app.includes("Vela polls getBars for live updates"));
+ assert.ok(app.includes("providers:createZentrixVelaProviders()"));
+ assert.ok(app.includes('return {siftingio:()=>makeProvider("siftingio"),biquote:()=>makeProvider("biquote"),binance:()=>makeProvider("binance")}'));
+ assert.ok(app.includes("resolveZentrixVelaProviderCandidates(symbol)"));
+ assert.ok(app.includes("Vela live polling is active"));
 });
 test("manual drawings stay in ZENTRIX state and are bridged to Vela",()=>{
  for(const marker of ["userDrawings","function saveUserDrawings","function loadUserDrawings","function zentrixVelaDrawingRecords","...userDrawings","chart.drawings.add","chart.drawings.update","chart.drawings.remove"])assert.ok(app.includes(marker),"missing "+marker);
