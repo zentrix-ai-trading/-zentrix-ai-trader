@@ -52,6 +52,7 @@ test("Vela startup and market switches wait for history and require validated ba
   assert.match(app,/if\(zentrixVelaRequired\)\{/);
   assert.match(app,/if\(zentrixVelaRequired\)return/);
   assert.match(app,/zentrixVelaRequired\|\|!row/);
+  assert.match(app,/zentrixVelaRequired&&\(!zentrixVelaPreviewActive\|\|!activeChartProvider\)/);
   assert.match(app,/let zentrixVelaStartupPromise=null/);
   assert.match(app,/const velaStartup=toggleZentrixVelaPreview\(true\);\s*initChatHistory\(\)\.catch/);
   assert.match(app,/legacy chart fallback is disabled/);
