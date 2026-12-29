@@ -3340,7 +3340,7 @@ async function syncZentrixVelaMarket() {
     $("feed-pill").textContent=result.provider.toUpperCase()+" · "+(activeSnapshot.isFresh?"FRESH":"STALE");
     $("feed-pill").className="pill "+(activeSnapshot.isFresh?"good":"warn");
     $("feed-label").textContent=result.provider.toUpperCase()+" · VELA HISTORY";
-    $("feed-detail").textContent=result.quoteBasis+". Vela live polling is active; a fresh provider response is required before the feed is described as live.";
+    $("feed-detail").textContent=result.quoteBasis+". Vela live polling is active; a fresh provider response is required before the feed is described as live."+(selected.failures?.length?" Primary provider diagnostics: "+selected.failures.join(" | "):"");
     updateAIContextPill();
     void connectLiveMarketStream();
     const routeDiagnostics=selected.failures?.length?" · Primary provider diagnostics: "+selected.failures.join(" | "):"";
@@ -3438,7 +3438,7 @@ async function performZentrixVelaPreviewStartup(force = null) {
     $("feed-pill").textContent=result.provider.toUpperCase()+" · "+(activeSnapshot.isFresh?"FRESH":"STALE");
     $("feed-pill").className="pill "+(activeSnapshot.isFresh?"good":"warn");
     $("feed-label").textContent=result.provider.toUpperCase()+" · VELA HISTORY";
-    $("feed-detail").textContent=result.quoteBasis+". Vela live polling is active; the feed is called live only after a fresh provider response.";
+    $("feed-detail").textContent=result.quoteBasis+". Vela live polling is active; the feed is called live only after a fresh provider response."+(selected.failures?.length?" Primary provider diagnostics: "+selected.failures.join(" | "):"");
     setZentrixVelaPreviewControls(false);
     button.setAttribute("aria-pressed","true");button.textContent="Vela active";button.hidden=true;
     const routeDiagnostics=selected.failures?.length?" · Primary provider diagnostics: "+selected.failures.join(" | "):"";
