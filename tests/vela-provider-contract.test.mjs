@@ -133,6 +133,7 @@ function makeVelaAdapterHarness({siftingRows=[]}={}) {
     selectedSymbol:()=>"XAUUSD",
     activeTf:"1m",
     activeChartProvider:"SiftingIO",
+    setTimeout:(callback)=>{callback();return 1;},
     console:{warn(){},error(){},log(){}}
   };
   runInNewContext(app.slice(sourceStart,sourceEnd),context);
