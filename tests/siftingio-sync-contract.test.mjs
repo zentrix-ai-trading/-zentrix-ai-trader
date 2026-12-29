@@ -44,42 +44,22 @@ test("stale historical OHLC can be analyzed but cannot qualify a trade", () => {
   assert.ok(analyzeSource.includes("historical/reference context only"));
 });
 
-test("provider routing keeps BiQuote fallback-only and retains verified primary routes", () => {
-  for (const symbol of ["XAUUSD","XAGUSD","EURUSD","GBPUSD","NVDA"]) {
+test("BiQuote is the sole active market-data route; legacy sync is not called by Vela",()=>{
+  for(const symbol of ["XAUUSD","XAGUSD","EURUSD","GBPUSD","BTCUSD","ETHUSD","NVDA","US100"]){
     const route=resolveProviderRoute(symbol);
-    assert.notEqual(route?.primaryProvider, "BiQuote", symbol + " must never promote BiQuote to primary");
-    assert.equal(route?.fallbackProvider, "BiQuote");
-    assert.ok(route?.biQuoteSymbol||route?.fallbackBiQuoteSymbol);
+    assert.equal(route.primaryProvider,"BiQuote",symbol);
+    assert.equal(route.fallbackProvider,null,symbol);
+    assert.equal("siftingio" in route.providerSymbols,false,symbol);
+    assert.equal("binance" in route.providerSymbols,false,symbol);
   }
-  for (const symbol of ["BTCUSD","ETHUSD"]) {
-    assert.equal(resolveProviderRoute(symbol)?.primaryProvider, "Binance");
-    assert.equal(resolveProviderRoute(symbol)?.fallbackProvider, "BiQuote");
-  }
-  assert.equal(resolveProviderRoute("BTCUSD").providerSymbols.binance, "BTCUSDT");
-  assert.equal(resolveProviderRoute("ETHUSD").providerSymbols.binance, "ETHUSDT");
-  assert.equal(resolveProviderRoute("US100").primaryProvider, null);
-  assert.equal(resolveProviderRoute("US100").fallbackBiQuoteSymbol, "USTEC");
-  assert.equal(resolveProviderRoute("NASDAQ").unsupported, true);
-  assert.equal(resolveProviderRoute("NASDAQ").biQuoteSymbol, null);
-  assert.ok(routerSource.includes('quoteBasis:"USDT spot proxy"'));
+  assert.equal(resolveProviderRoute("NASDAQ").unsupported,true);
+  const appSource=readFileSync(new URL("../app.js",import.meta.url),"utf8");
+  assert.match(appSource,/function createZentrixVelaProviders\(\)/);
+  assert.match(appSource,/if\(provider!=="BiQuote"\)throw new Error/);
+  assert.match(appSource,/connectBiQuoteSignalR\(\[biQuoteSymbol\]/);
+  assert.doesNotMatch(appSource,/force_provider:"SiftingIO"/);
+  assert.doesNotMatch(appSource,/buildBinanceKlineStreamUrl\(symbol/);
 });
-
-test("legacy providers are not referenced by the active provider router or price sync", () => {
-  assert.doesNotMatch(routerSource + syncSource, /fastFOREX|FastForex|Twelve Data|twelvedata/i);
-});
-
-test("SiftingIO stock 4h candles are grouped from regular-session starts", () => {
-  assert.ok(syncSource.includes('function aggregate4h(hourBars: any[], now: number, assetClass = "")'));
-  assert.ok(syncSource.includes('if (assetClass === "stocks")'));
-  assert.ok(syncSource.includes('bar.openTime !== current[current.length-1].openTime + 3_600_000'));
-  assert.ok(syncSource.includes('aggregate4h(normalized,Date.now(),spec.assetClass)'));
-});
-
-test("SiftingIO crypto fallback cannot replace a failed Binance feed with stale candles", () => {
-  const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
-  assert.ok(appSource.includes('if(!activeSnapshot.isFresh)throw new Error("SiftingIO crypto fallback candles are stale; refusing to present them as current market data.")'));
-});
-
 
 test("live analysis consumes provider tick activity without misrepresenting it as traded volume", () => {
   assert.ok(analyzeSource.includes('tick_volume,quality_status'));
