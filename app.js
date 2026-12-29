@@ -194,7 +194,7 @@ function updateAIContextPill(){
  const tf=snap?.timeframe||activeTf;
  const pSym=snap?.snapshot?.providerSymbol||(activeSnapshot?.symbol===sym?activeSnapshot.providerSymbol:null);
  const symLabel=pSym&&pSym!==sym?`${sym} (${pSym})`:sym;
- const px=snap?.lastPrice??Number(($("chart-price")?.textContent||"").replace(/,/g,""));
+ const px=snap?.lastPrice??(zentrixVelaRequired?NaN:Number(($("chart-price")?.textContent||"").replace(/,/g,"")));
  const parts=[`${symLabel} · ${tf.toUpperCase()}`];
  if(Number.isFinite(px)&&px>0)parts.push(`Px ${formatPrice(px)}`);
  if(pinnedCursor)parts.push(`PIN ${formatPrice(pinnedCursor.price)}`);
@@ -2594,7 +2594,7 @@ const calcDefaults={
 const calcVal=id=>$("calc-"+id)?.value??"";
 const calcNum=id=>Number(calcVal(id));
 const fmt=(v,n=2)=>Number.isFinite(v)?v.toLocaleString("en-IN",{maximumFractionDigits:n}):"—";
-function calcChartPrice(){const v=Number(($("chart-price")?.textContent||"").replace(/,/g,""));return Number.isFinite(v)&&v>0?v:NaN;}
+function calcChartPrice(){if(zentrixVelaRequired&&(!zentrixVelaPreviewActive||!activeSnapshot||activeSnapshot.symbol!==selectedSymbol()||activeSnapshot.timeframe!==activeTf||activeChartProvider!==activeSnapshot.provider))return NaN;const v=Number(($("chart-price")?.textContent||"").replace(/,/g,""));return Number.isFinite(v)&&v>0?v:NaN;}
 function calculatePosition(){
  const symbol=selectedSymbol(),spec=calcDefaults[symbol],balance=calcNum("balance"),riskPct=calcNum("risk"),distance=calcNum("stop-distance");
  $("calc-market-name").textContent=symbol;
@@ -3296,7 +3296,8 @@ async function loadZentrixVelaMarket(chart,symbol,timeframe){
 async function syncZentrixVelaMarket() {
   if(!zentrixVelaPreviewActive)return {ok:true,skipped:true};
   const chart=zentrixVelaChart(),symbol=selectedSymbol(),timeframe=activeTf,velaHost=$("vela-chart-host");
-  activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;
+  activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;localMtfAnalysis=null;updateMtfMatrixUI(null);
+  $("chart-symbol").textContent=symbol;$("chart-price").textContent="—";$("chart-time").textContent="VELA · VERIFYING MARKET DATA";
   zentrixVelaBarsCache.delete(symbol+"|"+timeframe);
   subscribeMarketData();
   updateAIContextPill();
@@ -3319,6 +3320,7 @@ async function syncZentrixVelaMarket() {
     if(!drawings.ok)throw new Error(drawings.reason||"Drawing sync failed after market switch.");
     if(velaHost)velaHost.style.visibility="visible";
     $("chart-symbol").textContent=symbol+" · "+result.providerSymbol;
+    $("chart-price").textContent=Number(activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
     $("chart-meta").textContent=tfLabels[timeframe]+" · "+result.provider+" · "+activeSnapshot.barCount+" candles";
     $("chart-time").textContent=result.provider.toUpperCase()+" · "+symbol+" · "+timeframe;
     $("feed-pill").textContent=result.provider.toUpperCase()+" · "+(activeSnapshot.isFresh?"FRESH":"STALE");
@@ -3335,7 +3337,7 @@ async function syncZentrixVelaMarket() {
       activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;
       if(velaHost)velaHost.hidden=true;
       const message=error?.message||String(error);
-      $("chart-symbol").textContent=symbol;
+      $("chart-symbol").textContent=symbol;$("chart-price").textContent="—";
       $("chart-meta").textContent=tfLabels[timeframe]+" · no verified provider data";
       $("chart-time").textContent="VELA · NO VERIFIED MARKET DATA";
       $("feed-pill").textContent="MARKET DATA UNAVAILABLE";$("feed-pill").className="pill bad";
@@ -3368,7 +3370,7 @@ async function performZentrixVelaPreviewStartup(force = null) {
     const reason=symbol+" has no verified primary or explicitly mapped fallback provider.";
     closeLiveMarketStream(false);activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;
     legacyHost.hidden=true;velaHost.hidden=true;
-    $("chart-symbol").textContent=symbol;$("chart-meta").textContent="No verified provider mapping";
+    $("chart-symbol").textContent=symbol;$("chart-price").textContent="—";$("chart-meta").textContent="No verified provider mapping";
     $("chart-time").textContent="VELA · NO VERIFIED MARKET DATA";
     $("feed-pill").textContent="MARKET DATA UNAVAILABLE";$("feed-pill").className="pill bad";
     $("feed-label").textContent="NO VERIFIED PROVIDER DATA";$("feed-detail").textContent=reason;
@@ -3413,6 +3415,7 @@ async function performZentrixVelaPreviewStartup(force = null) {
     legacyHost.hidden=true;$("multi-chart-grid")?.classList.add("hidden");
     document.querySelector(".chart-panel")?.classList.add("vela-active");
     $("chart-symbol").textContent=symbol+" · "+result.providerSymbol;
+    $("chart-price").textContent=Number(activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
     $("chart-meta").textContent=tfLabels[activeTf]+" · "+result.provider+" · "+activeSnapshot.barCount+" validated candles";
     $("chart-time").textContent=result.provider.toUpperCase()+" · "+symbol+" · "+activeTf;
     $("feed-pill").textContent=result.provider.toUpperCase()+" · "+(activeSnapshot.isFresh?"FRESH":"STALE");
@@ -3430,7 +3433,7 @@ async function performZentrixVelaPreviewStartup(force = null) {
     try{zentrixVelaPreview?.destroy?.();}catch(_){}
     zentrixVelaPreview=null;velaHost.hidden=true;legacyHost.hidden=true;
     document.querySelector(".chart-panel")?.classList.remove("vela-active");
-    $("chart-time").textContent="VELA STARTUP BLOCKED · NO VERIFIED CANDLES";
+    $("chart-price").textContent="—";$("chart-time").textContent="VELA STARTUP BLOCKED · NO VERIFIED CANDLES";
     $("feed-pill").textContent="MARKET DATA UNAVAILABLE";$("feed-pill").className="pill bad";
     $("feed-label").textContent="CHART DATA NOT CONNECTED";
     $("feed-detail").textContent="No configured provider returned validated candles. No alternate instrument, quote basis or stale snapshot was silently substituted.";
