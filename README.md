@@ -6,15 +6,18 @@ A mobile-first market-analysis workspace backed by Supabase. ZENTRIX analyses ma
 - Supabase email/password authentication and owner-restricted workspace access.
 - Multi-timeframe market analysis, technical indicators, market-structure evidence and chart annotations.
 - OpenRouter-powered natural-language conversation and analysis explanations.
-- Binance public spot market data as the primary BTC/ETH feed.
-- SiftingIO as the server-side reference feed for Forex, commodities, US equities, fundamentals, and aggregated crypto fallback.
+- Vela chart workspace with ZENTRIX-controlled primary market-data routing; Binance is primary for BTC/ETH spot and SiftingIO is the server-side reference source for FX, metals and mapped US equities. BiQuote is retained as an explicitly labelled fallback/test adapter.
+- A workspace audit control tests all nine configured instruments, seven documented intervals, strict quote freshness, and observed SignalR ticks.
+- Binance public spot market data remains an explicit BTC/ETH alternative/fallback where BiQuote is unavailable.
+- SiftingIO remains the selected server-side reference source for FX/metals/equities; it is not an execution feed.
 - Economic-calendar ingestion and data-quality / freshness checks.
 - Manual chart drawing tools, saved conversations and an illustrative risk calculator.
 - Explicit manual-execution-only positioning. No broker account is connected and ZENTRIX does not place orders.
 
 ## Live data architecture (migration in progress)
-- Binance Public Vision is the primary BTC/ETH spot source. Its USDT-quoted markets are reference proxies and may differ from USD spot.
-- SiftingIO is the selected server-side source for Forex, spot commodities, US equities and fundamentals. Its WebSocket is authenticated server-side; the browser never receives the API key.
+- Vela is the chart renderer. Its production provider adapter reads validated SiftingIO candles for FX/metals/equities and Binance candles for BTC/ETH. BiQuote is not promoted to primary and must be explicitly identified when used as a fallback.
+- ZENTRIX maps US100 to BiQuote USTEC (US Tech 100 / Nasdaq-100 proxy) only; it deliberately does not map NASDAQ Composite to USTEC.
+- Provider, symbol and quote basis must remain consistent between the Vela chart and ZENTRIX analysis. Missing or stale data must remain unavailable rather than being silently substituted.
 - SiftingIO aggregated crypto is a fallback only. It is never silently mixed with Binance candles; the source and quote basis are explicitly labelled.
 - Existing `market_data` history and legacy provider rows are retained. New SiftingIO candles use the existing schema and a distinct `source_id` / `provider_name`.
 - A successful deployment is not proof of live feed health. Each symbol/timeframe must pass a fresh REST sync, quote timestamp, WebSocket tick, stale-feed and reconnect check before being marked ready.

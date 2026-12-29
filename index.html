@@ -18,7 +18,7 @@
 <section id="workspace" class="hidden">
 <div class="workspace-head"><div><p class="eyebrow">MARKET INTELLIGENCE</p><h1>Trading workspace</h1></div><div class="feed-state"><span class="live-dot"></span><span id="feed-label">DATA LINK CONNECTING</span></div></div>
 <div class="terminal-toolbar">
-  <label>MARKET<select id="symbol"><option value="XAUUSD">XAUUSD · Gold</option><option value="XAGUSD">XAGUSD · Silver</option><option value="EURUSD">EURUSD · Euro / US Dollar</option><option value="GBPUSD">GBPUSD · British Pound / US Dollar</option><option value="BTCUSD">BTCUSD · Bitcoin</option><option value="ETHUSD">ETHUSD · Ethereum</option><option value="NVDA">NVDA · NVIDIA</option><option value="US100">US100 · Nasdaq 100 Index</option><option value="NASDAQ">NASDAQ · Nasdaq Index</option></select></label>
+  <div class="symbol-picker"><span class="toolbar-label">MARKET</span><button id="symbol-search-open" class="symbol-search-trigger" type="button" aria-haspopup="dialog" aria-controls="symbol-search-modal"><span id="symbol-search-current">🟡 XAUUSD · Gold / US Dollar</span><span aria-hidden="true">⌕</span></button><select id="symbol" aria-label="Selected market" tabindex="-1"><option value="XAUUSD">XAUUSD · Gold</option><option value="XAGUSD">XAGUSD · Silver</option><option value="EURUSD">EURUSD · Euro / US Dollar</option><option value="GBPUSD">GBPUSD · British Pound / US Dollar</option><option value="BTCUSD">BTCUSD · Bitcoin</option><option value="ETHUSD">ETHUSD · Ethereum</option><option value="NVDA">NVDA · NVIDIA</option><option value="US100">US100 · Nasdaq 100 Index</option><option value="NASDAQ">NASDAQ · Nasdaq Index</option></select></div>
   <div class="timeframes" id="timeframes"><button data-tf="1m" class="active">1m</button><button data-tf="5m">5m</button><button data-tf="15m">15m</button><button data-tf="30m">30m</button><button data-tf="1h">1H</button><button data-tf="4h">4H</button><button data-tf="1d">1D</button></div>
   <div class="toolbar-right">
     <div class="layout-switch" role="group" aria-label="Chart layout">
@@ -29,8 +29,21 @@
       <label class="mc-toggle"><input type="checkbox" id="mc-sync-symbol" checked> Sync symbol</label>
       <label class="mc-toggle"><input type="checkbox" id="mc-sync-crosshair" checked> Sync crosshair</label>
     </div>
+    <button id="biquote-audit" class="button secondary" type="button" title="Test all nine instruments, seven timeframes and live SignalR ticks">BiQuote · Test all 9</button>
     <button id="chart-refresh" class="button secondary">↻ Refresh</button>
+    <button id="vela-preview-toggle" class="button secondary hidden" type="button" aria-pressed="true" title="Vela is the primary chart engine">Vela chart</button>
   </div>
+</div>
+<div id="symbol-search-modal" class="symbol-search-backdrop hidden" role="presentation">
+ <section class="symbol-search-dialog" role="dialog" aria-modal="true" aria-labelledby="symbol-search-title">
+  <header class="symbol-search-heading"><h2 id="symbol-search-title">Symbol Search</h2><button id="symbol-search-close" type="button" aria-label="Close symbol search">×</button></header>
+  <label class="symbol-search-input"><span aria-hidden="true">⌕</span><input id="symbol-search-query" type="search" autocomplete="off" placeholder="Search symbol…" aria-label="Search symbols"></label>
+  <div id="symbol-search-categories" class="symbol-search-categories" role="tablist" aria-label="Market categories">
+   <button type="button" role="tab" aria-selected="true" data-category="all" class="active">All</button><button type="button" role="tab" aria-selected="false" data-category="indices">Indices</button><button type="button" role="tab" aria-selected="false" data-category="crypto">Crypto</button><button type="button" role="tab" aria-selected="false" data-category="forex">Forex</button><button type="button" role="tab" aria-selected="false" data-category="commodities">Commodities</button>
+  </div>
+  <div id="symbol-search-results" class="symbol-search-results" role="listbox" aria-label="Available markets"></div>
+  <p class="symbol-search-note">Only instruments with an existing ZENTRIX market mapping are selectable.</p>
+ </section>
 </div>
 <div class="main-grid">
 <section class="chart-panel panel">
@@ -98,6 +111,8 @@
     <div id="candle-clock" class="candle-clock" aria-label="Current candle price and time remaining"><strong id="candle-clock-price">—</strong><span id="candle-countdown">00:00</span></div>
     <div id="chart-empty" class="chart-empty">No market candles loaded yet.<br><small>Refresh to request the latest available market snapshot.</small></div>
   </div>
+  <div id="vela-chart-host" aria-label="Vela primary chart workspace" hidden style="height:min(70vh,720px);min-height:420px;background:#080d08;border:1px solid #293b29;border-radius:8px;overflow:hidden"></div>
+  <div id="vela-preview-status" role="status" hidden style="padding:8px 10px;color:#a9c5a8;font:11px ui-monospace,monospace">Vela primary chart · connected to the selected primary market-data feed.</div>
   <div id="multi-chart-grid" class="multi-chart-grid hidden" aria-label="Four-chart multi-timeframe layout"></div>
   <div class="chart-foot"><span id="chart-time">LAST CANDLE: —</span><span id="chart-overlay-status">AI LAYERS: READY</span><span>ASIA / KOLKATA · UTC+5:30</span></div>
 </section>
@@ -121,7 +136,7 @@
   <span id="ai-context-pill">Context: awaiting chart data</span>
 </div>
 <div id="chat-log" class="chat-log"><div class="welcome-state"><div class="welcome-icon">✦</div><h3>What should we analyse?</h3><p>Ask about a market, a setup, a pinned cursor level, or visible chart structures.</p></div></div><form id="chat-form" class="chat-form"><textarea id="prompt" rows="2" placeholder="Ask Zentrix about this chart or cursor level…" required></textarea><div class="chat-actions">
- <label class="model-picker premium-model-picker" for="ai-choice"><span>AI MODEL</span><select id="ai-choice" aria-label="Selected AI model"><option value="openrouter|qwen/qwen3.8-max:free">Qwen3.8 Max Free · OpenRouter</option><option value="openrouter|moonshotai/kimi-k3.1-pro">Kimi K3.1 Pro · OpenRouter</option></select></label>
+ <label class="model-picker premium-model-picker" for="ai-choice"><span>AI MODEL</span><select id="ai-choice" aria-label="Selected AI model"><option value="openrouter|anthropic/claude-fable-5.2" selected>Claude Fable 5.2 · OpenRouter · Paid</option><option value="openrouter|moonshotai/kimi-k3.1-pro">Kimi K3.1 Pro · OpenRouter · Backup</option><option value="openrouter|qwen/qwen3.8-max:free">Qwen3.8 Max Free · OpenRouter · Backup</option></select></label>
  <div class="chat-control-row">
   <button type="button" id="mic" class="button secondary voice-button" aria-label="Ask by voice"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"></rect><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8"></path></svg><span>Voice</span></button>
   <button type="button" id="speak-last" class="button secondary voice-button" aria-label="Read the last answer aloud"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6l-5 4H4Z"></path><path d="M16 9a5 5 0 0 1 0 6m2.5-8.5a8.5 8.5 0 0 1 0 11"></path></svg><span>Speaker</span></button>

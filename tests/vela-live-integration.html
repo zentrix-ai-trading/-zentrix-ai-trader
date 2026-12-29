@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>ZENTRIX Vela live integration test</title>
+<style>html,body{margin:0;background:#050805;color:#edf4e9;font:13px system-ui}header{padding:12px}#status{padding:10px;color:#b8f58a;white-space:pre-wrap}#chart{height:72vh;min-height:420px;margin:10px;border:1px solid #294029;border-radius:8px;overflow:hidden}</style></head>
+<body><header>ZENTRIX · VELA LIVE INTEGRATION TEST</header><div id="status">STARTING TEST MODULE</div><div id="chart"></div>
+<script>
+window.__velaTestReport={markets:[],drawings:{},cursor:false,livePoll:false,errors:[]};
+window.__setVelaStatus=(s)=>{document.querySelector("#status").textContent=s;};
+window.__velaTestFail=(e)=>{const r=window.__velaTestReport;r.errors.push(e?.message||String(e));r.status="FAIL";window.__setVelaStatus("FAIL\n"+JSON.stringify(r,null,2));document.documentElement.dataset.testResult="FAIL";};
+window.addEventListener("error",e=>window.__velaTestFail(e.error||new Error(e.message)));
+window.addEventListener("unhandledrejection",e=>window.__velaTestFail(e.reason||new Error("Unhandled rejection")));
+</script>
+<script type="module">
+const status=window.__setVelaStatus,report=window.__velaTestReport;
+const timeout=(p,label,ms=25000)=>Promise.race([p,new Promise((_,reject)=>setTimeout(()=>reject(new Error(label+" timed out after "+ms+"ms")),ms))]);
+const tfMap={"1m":"1","5m":"5","15m":"15","30m":"30m","1h":"60","4h":"240","1d":"D"};
+let providerCalls=0,lastProviderCall=0,ws;
+try{
+ status("Loading Vela module…");
+ const [{VelaWorkspace},adapter]=await timeout(Promise.all([
+  import("https://esm.sh/@luxalgo/vela@0.11.7/workspace?bundle"),
+  import("../biquote-adapter.js")
+ ]),"Vela / BiQuote module import");
+ const {fetchBiQuoteCandles,resolveBiQuoteSymbol,resolveBiQuoteInternalSymbol,BIQUOTE_SYMBOLS}=adapter;
+ const provider={async listSymbols(){return Object.values(BIQUOTE_SYMBOLS).map(s=>({ticker:s.symbol,description:"BiQuote live integration test"}));},
+ async getBars(ticker,timeframe,range={}){providerCalls++;lastProviderCall=Date.now();const ps=String(ticker||"").replace(/^biquote:/i,"").toUpperCase(),internal=resolveBiQuoteInternalSymbol(ps);
+ const interval=({"1":"1m","5":"5m","15":"15m","30":"30m","30m":"30m","60":"1h","240":"4h","D":"1d","1D":"1d"})[String(timeframe)];
+ if(!internal||!interval||!resolveBiQuoteSymbol(internal))return [];
+ const r=await timeout(fetchBiQuoteCandles(internal,interval,300),"BiQuote "+internal+" "+interval,20000);if(!r.ok)throw new Error(r.error||"BiQuote bars failed "+internal+" "+interval);
+ const rows=[...r.closedCandles,...(r.formingCandle?[r.formingCandle]:[])].map(b=>({time:b.time*1000,open:b.open,high:b.high,low:b.low,close:b.close,...(Number.isFinite(b.volume)?{volume:b.volume}:{})}));
+ return rows.filter(b=>(!Number.isFinite(range.from)||b.time>=range.from)&&(!Number.isFinite(range.to)||b.time<=range.to)).sort((a,b)=>a.time-b.time);
+ }};
+ status("Creating Vela workspace…");
+ const first=resolveBiQuoteSymbol("XAUUSD");
+ ws=new VelaWorkspace("#chart",{layout:false,symbol:"biquote:"+first.symbol,timeframe:"1",bars:300,live:true,theme:"dark",persist:false,providers:{biquote:()=>provider}});
+ status("Waiting for Vela chart ready…");await timeout(ws.chart.ready(),"Vela chart.ready");
+ status("Waiting for initial Vela history…");await timeout(ws.chart.historyComplete(),"Vela initial history");
+ if(!ws.chart.drawings?.supported)throw new Error("Native drawing renderer unavailable");
+ if(typeof ws.chart.setMarket!=="function")throw new Error("Vela setMarket API unavailable");
+ const frames=["1m","5m","15m","30m","1h","4h","1d"];
+ for(const symbol of ["XAUUSD","US100"]){const spec=resolveBiQuoteSymbol(symbol);for(const tf of frames){
+  status("Loading "+symbol+" · "+tf+" · provider calls "+providerCalls);
+  await timeout(ws.chart.setMarket({symbol:"biquote:"+spec.symbol,timeframe:tfMap[tf]}),"Vela setMarket "+symbol+" "+tf);
+  await timeout(ws.chart.historyComplete(),"Vela history "+symbol+" "+tf);
+  if(lastProviderCall===0)throw new Error("Provider was not called for "+symbol+" "+tf);
+  report.markets.push({symbol,providerSymbol:spec.symbol,timeframe:tf,providerCalls,chartMarket:ws.chart.market});
+ }}
+ const range=ws.chart.getVisibleRange();if(!range)throw new Error("Vela did not expose a visible chart range");
+ const anchors=[{time:range.from,price:100},{time:range.to,price:101}];
+ const manual=ws.chart.drawings.add("trendline",{paneId:"price",anchors,style:{lineColor:"#ffffff",lineWidth:1}});
+ const ai=ws.chart.drawings.add("hline",{paneId:"price",anchors:[{time:range.to,price:102}],style:{lineColor:"#22c55e",lineWidth:1}});
+ if(!manual||!ai)throw new Error("Could not create manual and AI test drawings");
+ const aiId=ai.id,manualId=manual.id;
+ ws.chart.drawings.update(aiId,{anchors:[{time:range.to,price:103}],style:{lineColor:"#22c55e",lineWidth:2}});
+ if(!ws.chart.drawings.all().some(d=>d.id===aiId&&d.anchors?.[0]?.price===103))throw new Error("AI drawing update did not persist");
+ ws.chart.drawings.remove(aiId);
+ if(ws.chart.drawings.all().some(d=>d.id===aiId))throw new Error("AI drawing removal did not persist");
+ if(!ws.chart.drawings.all().some(d=>d.id===manualId))throw new Error("Manual drawing was removed with AI drawing");
+ report.drawings={manualPreserved:true,aiCreateUpdateRemove:true};
+ if(typeof ws.chart.renderer?.setExternalCrosshair!=="function")throw new Error("External AI cursor API unavailable");
+ ws.chart.renderer.setExternalCrosshair(range.to,103);report.cursor=true;
+ const before=providerCalls;await new Promise(r=>setTimeout(r,5000));report.livePoll=providerCalls>before;
+ if(!report.livePoll)throw new Error("Vela live provider polling did not request a refresh during the observation window");
+ report.providerCalls=providerCalls;report.marketCount=report.markets.length;report.status="PASS";
+ status("PASS\n"+JSON.stringify(report,null,2));document.documentElement.dataset.testResult="PASS";
+}catch(e){window.__velaTestFail(e);console.error(e);}finally{window.__velaTestReport=report;}
+</script></body></html>
