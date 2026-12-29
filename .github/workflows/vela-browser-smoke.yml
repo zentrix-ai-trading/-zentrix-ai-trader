@@ -1,4 +1,4 @@
-name: Vela multi-provider browser smoke
+name: Vela BiQuote-only browser verification
 on:
   push:
     branches: [zentrix/vela-biQuote-only-2026-12-29, fix/vela-startup-provider-symbol-sync-2026-12-29, fix/vela-provider-ticker-contract-20261229, fix/vela-route-aligned-providers-20261229, fix/zentrix-provider-branding-ui-20261229, fix/zentrix-market-startup-race-20261229, fix/zentrix-biQuote-only-market-data-20261229]
@@ -23,6 +23,8 @@ jobs:
       - name: Verify selected-provider live lifecycle
         run: node --test tests/biquote-lifecycle.test.mjs
       - name: Verify live BiQuote quotes, all candles, and SignalR ticks
+        id: biquote_live
+        continue-on-error: true
         run: node tests/biquote-live-integration.mjs
       - name: Test desktop and Android-sized touch viewport
         run: node tests/vela-browser-smoke.mjs
@@ -30,3 +32,10 @@ jobs:
         run: node tests/vela-live-integration.mjs
       - name: Verify existing ZENTRIX features are preserved
         run: node --test tests/zentrix-feature-preservation.test.mjs
+      - name: Enforce live BiQuote verification result
+        if: always()
+        run: |
+          if [ "${{ steps.biquote_live.outcome }}" != "success" ]; then
+            echo "::error::Live BiQuote verification failed; inspect its detailed audit output above."
+            exit 1
+          fi
