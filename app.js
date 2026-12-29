@@ -3060,6 +3060,22 @@ async function toggleZentrixVelaPreview(force = null) {
         if(!bars.length)throw new Error("BiQuote returned no candles in the requested Vela range.");
         zentrixVelaBarsCache.set(match.ticker+"|"+interval,{result,storedAt:Date.now()});
         activeChartProvider="BiQuote";
+        if(zentrixVelaPreviewActive && match.ticker===selectedSymbol() && interval===activeTf){
+          activeSnapshot=buildMarketDataSnapshot({symbol:match.ticker,timeframe:interval,provider:"BiQuote",providerSymbol:match.route.symbol,quoteBasis:match.route.quoteBasis,closedCandles:result.closedCandles,formingCandle:result.formingCandle,rejectedCount:result.rejected||0});
+          currentBars=activeSnapshot.closedCandles;
+          liveCandle=activeSnapshot.formingCandle;
+          mtfBarsCache[match.ticker+":"+interval]=currentBars.slice(-180);
+          runLocalAnalysisForActiveChart(false);
+          const price=activeSnapshot.formingCandle?.close??activeSnapshot.latestPrice;
+          if(Number.isFinite(Number(price)))$("chart-price").textContent=Number(price).toLocaleString("en-US",{maximumFractionDigits:6});
+          $("chart-symbol").textContent=match.ticker+" · "+match.route.symbol;
+          $("chart-meta").textContent=tfLabels[interval]+" · BiQuote · "+activeSnapshot.barCount+" closed candles";
+          $("chart-time").textContent="BIQUOTE · "+new Date().toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
+          $("feed-pill").textContent="BIQUOTE · LIVE POLLING";
+          $("feed-pill").className="pill good";
+          $("feed-label").textContent="BIQUOTE DATA CONNECTED";
+          updateAIContextPill();
+        }
         return bars;
       }
     };
