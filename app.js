@@ -1558,11 +1558,36 @@ async function syncMarket(symbol,reason="manual",timeframe=null){
   const route=resolveProviderRoute(symbol);
   if(zentrixVelaPreviewActive){
     if(symbol!==selectedSymbol())return {ok:false,error:"Selected symbol changed before Vela refresh."};
-    const result=await syncZentrixVelaMarket();
-    if(!result?.ok)return null;
-    lastSyncAt=Date.now();
-    if(reason==="manual")addMessage("assistant","MARKET DATA","Refreshed "+symbol+" "+result.timeframe+" through Vela's configured "+result.provider+" route ("+result.role+"). Provider and quote basis remain consistent with the chart.");
-    return {ok:true,symbol,timeframe:result.timeframe,provider:result.provider,timeframes:[result.timeframe],vela:true};
+    if(syncInFlight){
+      const completed=await syncInFlight;
+      if(!completed?.ok)return null;
+      const wanted=Array.isArray(timeframe)?timeframe:timeframe?[timeframe]:[activeTf];
+      const done=Array.isArray(completed.timeframes)?completed.timeframes:completed.timeframe?[completed.timeframe]:[];
+      if(completed.symbol===symbol&&wanted.every(tf=>done.includes(tf)))return completed;
+      return syncMarket(symbol,reason,timeframe);
+    }
+    const now=Date.now();
+    if(reason==="auto"&&now-lastSyncAttemptAt<60000)return {ok:true,cached:true,vela:true};
+    lastSyncAttemptAt=now;
+    const btn=$("chart-refresh"),old=btn?.textContent||"Refresh";
+    if(btn){btn.disabled=true;btn.textContent="Refreshing Vela…";}
+    syncInFlight=(async()=>{
+      try{
+        const result=await syncZentrixVelaMarket();
+        if(!result?.ok)throw new Error(result?.reason||"Vela did not confirm a validated market refresh.");
+        lastSyncAt=Date.now();
+        const completed={ok:true,symbol,timeframe:result.timeframe,provider:result.provider,timeframes:[result.timeframe],vela:true};
+        if(reason==="manual")addMessage("assistant","MARKET DATA","Refreshed "+symbol+" "+result.timeframe+" through Vela's configured "+result.provider+" route ("+result.role+"). Provider and quote basis remain consistent with the chart.");
+        return completed;
+      }catch(error){
+        if(reason==="manual")addMessage("assistant","MARKET DATA","Vela refresh failed without replacing the current chart data: "+(error?.message||String(error)));
+        return null;
+      }finally{
+        if(btn){btn.disabled=false;btn.textContent=old;}
+        syncInFlight=null;
+      }
+    })();
+    return syncInFlight;
   }
   if(route?.primaryProvider==="BiQuote"&&route?.biQuoteSymbol){
     activeChartProvider="BiQuote";
