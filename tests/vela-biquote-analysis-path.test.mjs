@@ -20,6 +20,7 @@ test("Vela market analysis uses its exact BiQuote chart snapshot", () => {
   assert.match(route, /buildSnapshotAnalysisPayload\(activeSnapshot,localMtfAnalysis,tfBars\)/, "analysis payload must be built from the validated snapshot");
   assert.match(route, /trusted_for_trade_analysis=false/, "indicative BiQuote data must not qualify trades");
   assert.doesNotMatch(route, /syncMarket\(/, "Vela analysis must not silently refresh another provider");
+  assert.match(source, /if\\(!useDirectBinance&&!zentrixVelaPreviewActive\\)\\s*\\{\\s*const invoked=await supabase\\.functions\\.invoke\\("zentrix-analyze"/, "server SiftingIO analysis must not overwrite the BiQuote Vela payload");
 });
 
 test("Vela startup does not initialize the removed legacy chart engine", () => {
