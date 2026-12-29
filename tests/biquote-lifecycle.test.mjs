@@ -16,10 +16,10 @@ test("BiQuote stream selection is route-authoritative and fallback-only", () => 
 test("feed status follows the selected provider", () => {
   assert.match(app, /async function loadFeedStatus\(\)\{\s*const route=resolveProviderRoute\(selectedSymbol\(\)\);\s*if\(activeChartProvider==="BiQuote"&&resolveBiQuoteSymbol\(selectedSymbol\(\)\)\)\{/);
   const feedStart=app.indexOf("async function loadFeedStatus()");
-  const feedEnd=app.indexOf("\\nconst SIFTINGIO_FUNDAMENTALS_SYMBOLS",feedStart);
+  const feedEnd=app.indexOf("\nconst SIFTINGIO_FUNDAMENTALS_SYMBOLS",feedStart);
   const feed=app.slice(feedStart,feedEnd===-1?undefined:feedEnd);
-  assert.match(feed,/if\\(activeChartProvider==="Binance"\\)\\{/);
-  assert.doesNotMatch(feed,/route\\?\\.browserDirectRest&&route\\.primaryProvider==="Binance"/);
+  assert.ok(feed.includes('if(activeChartProvider==="Binance"){'));
+  assert.equal(feed.includes('route?.browserDirectRest&&route.primaryProvider==="Binance"'),false);
   assert.equal(resolveProviderRoute("BTCUSD").primaryProvider, "Binance");
   assert.equal(resolveProviderRoute("EURUSD").primaryProvider, "SiftingIO");
 });
