@@ -1697,6 +1697,12 @@ function restoreLiveStreamStatus(){
 }
 async function loadFeedStatus(){
   const route=resolveProviderRoute(selectedSymbol());
+  if(!activeChartProvider){
+    $("feed-pill").textContent="MARKET DATA UNAVAILABLE";$("feed-pill").className="pill bad";
+    $("feed-label").textContent="NO VERIFIED PROVIDER DATA";
+    $("feed-detail").textContent="No provider snapshot is active for the selected chart. The previous chart has been hidden until a verified provider response is loaded.";
+    return;
+  }
   if(activeChartProvider==="BiQuote"&&resolveBiQuoteSymbol(selectedSymbol())){
     const biSpec=resolveBiQuoteSymbol(selectedSymbol());
     const biQuoteSymbol=route?.fallbackBiQuoteSymbol||route?.providerSymbols?.biquote||biSpec.symbol;
@@ -3247,7 +3253,8 @@ async function loadZentrixVelaMarket(chart,symbol,timeframe){
 }
 async function syncZentrixVelaMarket() {
   if(!zentrixVelaPreviewActive)return {ok:true,skipped:true};
-  const chart=zentrixVelaChart(),symbol=selectedSymbol(),timeframe=activeTf;
+  const chart=zentrixVelaChart(),symbol=selectedSymbol(),timeframe=activeTf,velaHost=$("vela-chart-host");
+  if(velaHost)velaHost.hidden=false;
   if(!chart?.setMarket){const reason="Vela chart is not ready for a market switch.";const status=$("vela-preview-status");if(status)status.textContent=reason;return {ok:false,reason};}
   const generation=++zentrixVelaMarketChangeGeneration,status=$("vela-preview-status");
   liveCandle=null;liveLastTickAt=0;
@@ -3276,7 +3283,20 @@ async function syncZentrixVelaMarket() {
     if(status)status.textContent="VELA · "+symbol+" · "+timeframe+" · "+result.provider+" ("+selected.role+") · "+activeSnapshot.barCount+" validated candles.";
     return {ok:true,symbol,timeframe,provider:result.provider,role:selected.role,bars:activeSnapshot.barCount,drawings};
   }catch(error){
-    if(generation===zentrixVelaMarketChangeGeneration&&status)status.textContent="Vela market switch failed: "+(error?.message||String(error));
+    if(generation===zentrixVelaMarketChangeGeneration){
+      closeLiveMarketStream(false);
+      activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;
+      if(velaHost)velaHost.hidden=true;
+      const message=error?.message||String(error);
+      $("chart-symbol").textContent=symbol;
+      $("chart-meta").textContent=tfLabels[timeframe]+" · no verified provider data";
+      $("chart-time").textContent="VELA · NO VERIFIED MARKET DATA";
+      $("feed-pill").textContent="MARKET DATA UNAVAILABLE";$("feed-pill").className="pill bad";
+      $("feed-label").textContent="NO VERIFIED PROVIDER DATA";
+      $("feed-detail").textContent="Vela could not load "+symbol+" "+timeframe+" from its configured primary or explicitly mapped fallback. No old chart, alternate instrument or different quote basis is being presented as current data. "+message;
+      if(status)status.textContent="Vela market switch failed: "+message;
+      updateAIContextPill();
+    }
     return {ok:false,reason:String(error?.message||error)};
   }
 }
@@ -3336,7 +3356,7 @@ async function toggleZentrixVelaPreview(force = null) {
     void connectLiveMarketStream();
     return {ok:true,symbol,timeframe:activeTf,provider:result.provider,role:selected.role,bars:activeSnapshot.barCount};
   }catch(error){
-    zentrixVelaPreviewActive=false;zentrixVelaCrosshairOff?.();zentrixVelaCrosshairOff=null;zentrixVelaViewportOff?.();zentrixVelaViewportOff=null;
+    zentrixVelaPreviewActive=false;closeLiveMarketStream(false);activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;zentrixVelaCrosshairOff?.();zentrixVelaCrosshairOff=null;zentrixVelaViewportOff?.();zentrixVelaViewportOff=null;
     try{zentrixVelaPreview?.destroy?.();}catch(_){}
     zentrixVelaPreview=null;velaHost.hidden=true;legacyHost.hidden=true;
     document.querySelector(".chart-panel")?.classList.remove("vela-active");
