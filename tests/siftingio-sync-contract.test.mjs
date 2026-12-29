@@ -8,6 +8,8 @@ const streamSource=readFileSync(new URL("../supabase/functions/zentrix-live-stre
 const fundamentalsSource=readFileSync(new URL("../supabase/functions/zentrix-fundamentals/index.ts",import.meta.url),"utf8");
 const analyzeSource=readFileSync(new URL("../supabase/functions/zentrix-analyze/index.ts",import.meta.url),"utf8");
 const appSource=readFileSync(new URL("../app.js",import.meta.url),"utf8");
+const cloudScanSource=readFileSync(new URL("../supabase/functions/zentrix-cloud-scan/index.ts",import.meta.url),"utf8");
+const analyzeSource=readFileSync(new URL("../supabase/functions/zentrix-analyze/index.ts",import.meta.url),"utf8");
 
 test("legacy SiftingIO market-data endpoints are retired",()=>{
   for(const source of [syncSource,streamSource,fundamentalsSource]){
@@ -43,4 +45,13 @@ test("stale historical OHLC cannot qualify a trade",()=>{
   assert.ok(analyzeSource.includes("const allTimeframesFresh = Object.values(freshness).every(Boolean);"));
   assert.ok(analyzeSource.includes("trade_qualification_blocked: !sourceTrusted || !allTimeframesFresh"));
   assert.ok(analyzeSource.includes("historical/reference context only"));
+});
+
+test("scheduled scans cannot invoke legacy price-sync or SiftingIO analysis",()=>{
+  assert.doesNotMatch(cloudScanSource,/zentrix-price-sync|zentrix-analyze|SiftingIO|siftingio/);
+  assert.match(cloudScanSource,/market_state: "scan_paused"/);
+  assert.match(cloudScanSource,/same validated BiQuote snapshot used by Vela/);
+  assert.match(analyzeSource,/if \(body\?\.mode === "market"\)/);
+  assert.match(analyzeSource,/BIQUOTE_SNAPSHOT_REQUIRED/);
+  assert.match(analyzeSource,/status.*409/);
 });
