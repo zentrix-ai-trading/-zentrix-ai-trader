@@ -40,8 +40,3 @@ export function resolveProviderRoute(input) {
   };
   return null;
 }
-
-export async function fetchBinanceCandles() {
-  return {ok:false,provider:"Binance",error:"Binance is not an enabled ZENTRIX market-data provider."};
-}
-export function buildBinanceKlineStreamUrl() { return null; }
