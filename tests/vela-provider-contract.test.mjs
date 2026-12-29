@@ -142,6 +142,14 @@ test("actual Vela adapters expose bare tickers and preserve provider-specific hi
   assert.equal(bars[0].time,Math.floor(new Date(row.observed_at).getTime()/1000)*1000);
   assert.deepEqual(Array.from(filters[0]),["raw_metadata->>provider_name","eq","SiftingIO"]);
   assert.equal(context.zentrixVelaBarsCache.get("XAUUSD|1m").result.provider,"SiftingIO");
+  const binanceBars=await providers.binance().getBars("BTCUSDT","1",{});
+  assert.equal(binanceBars.length,25);
+  assert.equal(context.zentrixVelaBarsCache.get("BTCUSD|1m").result.provider,"Binance");
+  assert.equal(context.zentrixVelaBarsCache.get("BTCUSD|1m").result.providerSymbol,"BTCUSDT");
+  const biQuoteBars=await providers.biquote().getBars("USTEC","1",{});
+  assert.equal(biQuoteBars.length,25);
+  assert.equal(context.zentrixVelaBarsCache.get("US100|1m").result.provider,"BiQuote");
+  assert.equal(context.zentrixVelaBarsCache.get("US100|1m").result.providerSymbol,"USTEC");
   const setMarketCalls=[];
   const chart={async setMarket(args){setMarketCalls.push(args);const [provider,ticker]=args.symbol.split(":");await providers[provider]().getBars(ticker,args.timeframe,{});},async historyComplete(){}};
   const selected=await context.loadZentrixVelaMarket(chart,"XAUUSD","1m");
