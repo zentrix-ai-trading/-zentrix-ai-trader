@@ -10,11 +10,11 @@ test("BiQuote cache is accepted only for the selected provider", () => {
   assert.equal(resolveProviderRoute("XAUUSD").fallbackProvider, "BiQuote");
 });
 test("BiQuote stream selection is route-authoritative and fallback-only", () => {
-  assert.match(app, /if\(route\?\.primaryProvider==="BiQuote"&&route\?\.biQuoteSymbol\)\{/);
-  assert.doesNotMatch(app, /if\(route\?\.biQuoteSymbol\)\{\s*\/\/ Provider selection follows/);
+  assert.match(app, /if\(activeChartProvider==="BiQuote"&&resolveBiQuoteSymbol\(symbol\)\)\{/);
+  assert.match(app, /const biQuoteSymbol=route\?\.fallbackBiQuoteSymbol\|\|route\?\.providerSymbols\?\.biquote\|\|biSpec\.symbol/);
 });
 test("feed status follows the selected provider", () => {
-  assert.match(app, /async function loadFeedStatus\(\)\{\s*const route=resolveProviderRoute\(selectedSymbol\(\)\);\s*if\(route\?\.primaryProvider==="BiQuote"&&route\?\.biQuoteSymbol\)\{/);
+  assert.match(app, /async function loadFeedStatus\(\)\{\s*const route=resolveProviderRoute\(selectedSymbol\(\)\);\s*if\(activeChartProvider==="BiQuote"&&resolveBiQuoteSymbol\(selectedSymbol\(\)\)\)\{/);
   assert.equal(resolveProviderRoute("BTCUSD").primaryProvider, "Binance");
   assert.equal(resolveProviderRoute("EURUSD").primaryProvider, "SiftingIO");
 });
