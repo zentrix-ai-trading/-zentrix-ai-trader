@@ -3460,8 +3460,15 @@ function bindZentrixVelaNativeMarketEvents(){
     const symbol=selectedSymbol(),prefix=String(event?.symbol||"").split(":")[0].toLowerCase();
     const provider=providerNames[prefix],result=zentrixVelaBarsCache.get(symbol+"|"+nextTf)?.result;
     if(!provider||!result?.ok||result.provider!==provider||!Array.isArray(result.closedCandles)||result.closedCandles.length<20){
-      console.error("[ZENTRIX native timeframe] Matching validated snapshot unavailable",{symbol,timeframe:nextTf,provider,event});
+      activeTf=nextTf;activeSnapshot=null;activeChartProvider=null;currentBars=[];liveCandle=null;barTimes=[];chartHasData=false;liveChartContext=null;
+      $("chart-price").textContent="—";$("chart-meta").textContent="ZENTRIX · "+tfLabels[nextTf]+" · verified candles unavailable";
+      $("chart-time").textContent="ZENTRIX · DATA UNAVAILABLE";
+      $("feed-pill").textContent="ZENTRIX · DATA UNAVAILABLE";$("feed-pill").className="pill bad";
+      $("feed-label").textContent="ZENTRIX MARKET DATA UNAVAILABLE";
+      $("feed-detail").textContent="No matching, validated "+symbol+" "+nextTf+" snapshot was available. No previous timeframe price or substitute source is displayed.";
       const status=$("vela-preview-status");if(status)status.textContent="ZENTRIX · TIMEFRAME DATA NOT VERIFIED · "+symbol+" · "+nextTf;
+      updateAIContextPill();closeLiveMarketStream(false);
+      console.error("[ZENTRIX native timeframe] Matching validated snapshot unavailable",{symbol,timeframe:nextTf,provider,event});
       return;
     }
     activeTf=nextTf;activeChartProvider=result.provider;
