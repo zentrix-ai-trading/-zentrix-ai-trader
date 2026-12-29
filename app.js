@@ -194,7 +194,7 @@ function updateAIContextPill(){
  const tf=snap?.timeframe||activeTf;
  const pSym=snap?.snapshot?.providerSymbol||(activeSnapshot?.symbol===sym?activeSnapshot.providerSymbol:null);
  const symLabel=pSym&&pSym!==sym?`${sym} (${pSym})`:sym;
- const px=snap?.lastPrice??(zentrixVelaRequired?NaN:Number(($("chart-price")?.textContent||"").replace(/,/g,"")));
+ const px=snap?.formingCandle?.close??snap?.lastPrice??(zentrixVelaRequired?NaN:Number(($("chart-price")?.textContent||"").replace(/,/g,"")));
  const parts=[`${symLabel} · ${tf.toUpperCase()}`];
  if(Number.isFinite(px)&&px>0)parts.push(`Px ${formatPrice(px)}`);
  if(pinnedCursor)parts.push(`PIN ${formatPrice(pinnedCursor.price)}`);
