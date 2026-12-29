@@ -37,6 +37,8 @@ test("Vela startup and market switches wait for history and require validated ba
   assert.match(app,/if\(syncInFlight\)\{[\s\S]{0,160}await syncInFlight/);
   assert.match(app,/Vela refresh was superseded by a newer market or timeframe selection/);
   assert.match(app,/velaHost\.style\.visibility="hidden"/);
+  assert.match(app,/activeChartProvider===cachedResult\.provider&&mapped\.internal===selectedSymbol\(\)/);
+  assert.match(app,/zentrixVelaBarsCache\.delete\(symbol\+"\|"+timeframe\)/);
   assert.match(app,/NO VERIFIED PROVIDER DATA/);
 
 });
