@@ -2272,7 +2272,7 @@ async function runAnalysis(prompt){
          $("chart-empty").style.display="none";
          updateCandleClockProvider();updateCandleClockAnchor();updateAIContextPill();
          setThinkingStep("structure");
-         localMtfAnalysis=analyzeMultiTimeframe(symbol,tfBars,{activeTimeframe:activeTf,skipFreshness:false});
+         localMtfAnalysis=analyzeMultiTimeframe(symbol,tfBars,{activeTimeframe:requestedTimeframe,skipFreshness:false});
          if(failedTfs.length){
            localMtfAnalysis.missing_timeframes=[...new Set([...(localMtfAnalysis.missing_timeframes||[]),...failedTfs])];
          }
@@ -2292,7 +2292,7 @@ async function runAnalysis(prompt){
          }
          setAnalysisStage("Loading BiQuote multi-timeframe evidence for "+symbol+"…",true);
          wait.querySelector(".message-body").textContent="Using the exact validated BiQuote candles already loaded by Vela, then checking the other six timeframes from BiQuote only…";
-         const results=await Promise.all(requiredFrames.filter(tf=>tf!==activeTf).map(async tf=>{
+         const results=await Promise.all(requiredFrames.filter(tf=>tf!==requestedTimeframe).map(async tf=>{
            try{return {tf,res:await fetchBiQuoteCandles(symbol,tf,250)};}
            catch(error){return {tf,res:{ok:false,error:error?.message||"network error"}};}
          }));
@@ -3039,7 +3039,10 @@ async function syncZentrixVelaMarket() {
   try{
     await chart.setMarket({symbol:"biquote:"+spec.symbol,timeframe});
     await chart.historyComplete();
-    if(generation!==zentrixVelaMarketChangeGeneration)return {ok:true,superseded:true};
+    if(generation!==zentrixVelaMarketChangeGeneration){
+      // A slower previous request must never leave the chart on an obsolete market.
+      return await syncZentrixVelaMarket();
+    }
     const cached=zentrixVelaBarsCache.get(symbol+"|"+activeTf);
     if(!cached?.result?.closedCandles?.length)throw new Error("Vela did not receive validated BiQuote candles for "+symbol+" "+activeTf+".");
     zentrixVelaCursorState=null;zentrixVelaViewportState=null;connectZentrixVelaContextBridge();
