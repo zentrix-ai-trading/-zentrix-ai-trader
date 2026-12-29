@@ -2361,7 +2361,7 @@ async function runAnalysis(prompt){
       wait.querySelector(".message-body").innerHTML=formatMessageHtml(answer);
       return;
     }
-    if(!useDirectBinance){
+    if(!useDirectBinance&&!zentrixVelaPreviewActive){
       const invoked=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt:analysisRequestPrompt,mode:"market",skip_ai:true}});
       data=invoked.data;
       const error=invoked.error;
