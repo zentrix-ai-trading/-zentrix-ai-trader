@@ -3329,8 +3329,13 @@ function createZentrixVelaProviders() {
   });
   return {siftingio:()=>makeProvider("siftingio"),biquote:()=>makeProvider("biquote"),binance:()=>makeProvider("binance")};
 }
-async function loadZentrixVelaMarket(chart,symbol,timeframe){
-  const candidates=resolveZentrixVelaProviderCandidates(symbol);
+async function loadZentrixVelaMarket(chart,symbol,timeframe,preferredProvider=null){
+  let candidates=resolveZentrixVelaProviderCandidates(symbol);
+  if(preferredProvider){
+    const pinned=candidates.find(candidate=>candidate.provider===preferredProvider);
+    if(!pinned)throw new Error("The active ZENTRIX market source "+preferredProvider+" has no verified route for "+symbol+"; refusing to switch price sources during a timeframe change or refresh.");
+    candidates=[pinned];
+  }
   if(!candidates.length)throw new Error(symbol+" has no verified Vela provider mapping.");
   const failures=[];
   const velaTimeframes={"1m":"1","5m":"5","15m":"15","30m":"30m","1h":"60","4h":"240","1d":"D"};
@@ -3364,6 +3369,8 @@ async function loadZentrixVelaMarket(chart,symbol,timeframe){
 async function syncZentrixVelaMarket() {
   if(!zentrixVelaPreviewActive)return {ok:true,skipped:true};
   const chart=zentrixVelaChart(),symbol=selectedSymbol(),timeframe=activeTf,velaHost=$("vela-chart-host");
+  const previousSymbol=activeSnapshot?.symbol||String(liveChartContext||"").split("|")[0];
+  const preferredProvider=previousSymbol===symbol?activeChartProvider:null;
   activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;localMtfAnalysis=null;mtfBarsCache={};pinnedCursor=null;cursorState=null;zentrixVelaCursorState=null;zentrixVelaViewportState=null;updateMtfMatrixUI(null);
   $("chart-symbol").textContent=symbol;$("chart-price").textContent="—";$("chart-time").textContent="VELA · VERIFYING MARKET DATA";
   zentrixVelaBarsCache.delete(symbol+"|"+timeframe);
@@ -3375,7 +3382,7 @@ async function syncZentrixVelaMarket() {
   liveCandle=null;liveLastTickAt=0;
   if(status)status.textContent="ZENTRIX · "+symbol+" · "+timeframe+" · resolving configured provider";
   try{
-    const selected=await loadZentrixVelaMarket(chart,symbol,timeframe);
+    const selected=await loadZentrixVelaMarket(chart,symbol,timeframe,preferredProvider);
     if(generation!==zentrixVelaMarketChangeGeneration)return {ok:false,reason:"Vela refresh was superseded by a newer market or timeframe selection."};
     const result=selected.cached.result;
     activeChartProvider=result.provider;
