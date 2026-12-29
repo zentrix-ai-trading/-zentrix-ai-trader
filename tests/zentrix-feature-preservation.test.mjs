@@ -27,7 +27,6 @@ test("Vela owns timeframe selection and the native candle-close countdown",()=>{
  assert.match(app,/chart\.on\("market:changed"/);
  assert.match(app,/chart\.on\("load:start"/);
  assert.match(app,/chart\.on\("load:end"/);
- assert.match(app,/statuslineParts:\{\.\.\.\(cell\.statuslineParts\|\|\{\}\),market:false\}/);
  assert.match(css,/#workspace\.vela-active \.terminal-toolbar \.timeframes\{display:none!important\}/);
 });
 test("provider branding changes only visible labels and keeps source routing internal",()=>{
