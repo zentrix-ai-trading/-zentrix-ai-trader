@@ -23,6 +23,8 @@ test("Vela market analysis uses its exact BiQuote chart snapshot", () => {
   const guardedServerCall = source.indexOf('if(!useDirectBinance&&!zentrixVelaPreviewActive){');
   const serverInvoke = source.indexOf('supabase.functions.invoke("zentrix-analyze"');
   assert.ok(guardedServerCall >= 0 && serverInvoke > guardedServerCall, "server SiftingIO analysis must not overwrite the BiQuote Vela payload");
+  assert.match(route, /requiredFrames\.filter\(tf=>tf!==requestedTimeframe\)/, "timeframe requests must use the timeframe captured when analysis began");
+  assert.match(route, /selectedSymbol\(\)!==symbol\|\|activeTf!==requestedTimeframe/, "discard results if the user changes market or timeframe mid-request");
 });
 
 test("Vela startup does not initialize the removed legacy chart engine", () => {
