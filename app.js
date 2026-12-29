@@ -3082,7 +3082,7 @@ async function fetchZentrixProviderHistory(provider,symbol,timeframe,limit=350) 
 }
 function resolveZentrixVelaProviderCandidates(symbol) {
   const route=resolveProviderRoute(symbol);
-  if(!route||route.unsupported)return [];
+  if(!route||(route.unsupported&&!(route.fallbackProvider==="BiQuote"&&route.fallbackBiQuoteSymbol)))return [];
   const candidates=[];
   const add=(provider,providerSymbol,role)=>{
     if(!provider||!providerSymbol)return;
