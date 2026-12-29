@@ -820,7 +820,28 @@ function updateCandleCountdown(){
 }
 setInterval(updateCandleCountdown,1000);
 
-function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChatHistory().then(async()=>{const result=await toggleZentrixVelaPreview(true);if(!result?.ok&&!zentrixVelaPreviewActive){const status=$("vela-preview-status");if(status){status.hidden=false;status.textContent="VELA UNAVAILABLE · "+(result?.reason||"Chart startup failed. Legacy chart is intentionally not shown.");}throw new Error(result?.reason||"Vela did not become active.");}if(zentrixVelaPreviewActive){updateAIContextPill();return result;}throw new Error("Vela did not become active; refusing to present the legacy chart as Vela.");}).catch(error=>{console.error("[ZENTRIX workspace startup]",error);const status=$("vela-preview-status");if(status){status.hidden=false;status.textContent="VELA STARTUP BLOCKED · "+(error?.message||String(error));}});}
+function showWorkspace(session){
+  currentSession=session;
+  $("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");
+  const velaStartup=toggleZentrixVelaPreview(true);
+  initChatHistory().catch(error=>{
+    console.warn("[ZENTRIX chat history]",error);
+    addMessage("assistant","CHAT HISTORY","Saved chat history could not be restored. The chart startup will continue independently.");
+  }).then(async()=>{
+    const result=await velaStartup;
+    if(!result?.ok&&!zentrixVelaPreviewActive){
+      const status=$("vela-preview-status");
+      if(status){status.hidden=false;status.textContent="VELA UNAVAILABLE · "+(result?.reason||"Chart startup failed. Legacy chart is intentionally not shown.");}
+      throw new Error(result?.reason||"Vela did not become active.");
+    }
+    if(zentrixVelaPreviewActive){updateAIContextPill();return result;}
+    throw new Error("Vela did not become active; refusing to present the legacy chart as Vela.");
+  }).catch(error=>{
+    console.error("[ZENTRIX workspace startup]",error);
+    const status=$("vela-preview-status");
+    if(status){status.hidden=false;status.textContent="VELA STARTUP BLOCKED · "+(error?.message||String(error));}
+  });
+}
 
 
 $("auth-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;busy=true;$("auth-submit").disabled=true;try{const email=$("email").value.trim(),password=$("password").value;const r=await supabase.auth.signInWithPassword({email,password});if(r.error)throw r.error;showWorkspace(r.data.session);}catch(err){authMessage(err.message||"Authentication failed.",true);}finally{busy=false;$("auth-submit").disabled=false;$("auth-submit").textContent="Sign in";}});
