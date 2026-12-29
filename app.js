@@ -3106,6 +3106,8 @@ async function toggleZentrixVelaPreview(force = null) {
       theme:"dark", persist:true, providers:{[primary.toLowerCase()]:()=>provider}
     });
     await zentrixVelaPreview.chart.ready();
+    // Replace the in-chart mark with an equivalent visible attribution link in the chart footer.
+    try { zentrixVelaPreview.chart.renderer?.set?.("attribution", false); } catch (attributionError) { console.warn("[ZENTRIX chart attribution] using built-in mark:", attributionError); }
     await zentrixVelaPreview.chart.historyComplete();
     zentrixVelaPreviewActive = true;
     connectZentrixVelaContextBridge();
