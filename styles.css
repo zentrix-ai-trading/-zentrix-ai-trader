@@ -1268,3 +1268,13 @@ body{--z-spot-x:50%;--z-spot-y:22%}body::before{will-change:transform,opacity;an
 
 /* Vela is the single source of timeframe controls while the primary chart is active. */
 #workspace.vela-active .terminal-toolbar .timeframes{display:none!important}
+
+/* Keep the Vela surface intentional while its native market loader clears and repaints. */
+#vela-chart-host{position:relative}
+#vela-chart-host[data-zentrix-loading="true"]::after{
+ content:"ZENTRIX · LOADING VERIFIED MARKET DATA";
+ position:absolute;inset:0;z-index:20;display:grid;place-items:center;
+ padding:24px;text-align:center;background:rgba(5,8,5,.78);
+ color:#b9d7bd;font:600 11px 'DM Mono',monospace;letter-spacing:.08em;
+ pointer-events:none;
+}
