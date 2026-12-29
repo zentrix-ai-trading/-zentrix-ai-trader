@@ -2213,7 +2213,7 @@ async function runAnalysis(prompt){
       return;
     }
     const activeRoute=resolveProviderRoute(symbol);
-    const useDirectBinance=Boolean(marketMode&&activeRoute?.browserDirectRest&&activeRoute.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO");
+    const useDirectBinance=Boolean(marketMode&&!zentrixVelaPreviewActive&&activeRoute?.browserDirectRest&&activeRoute.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO");
     let data=null;
     if(marketMode){
        aiStructureDrawings=[];
