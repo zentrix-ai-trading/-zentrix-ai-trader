@@ -107,7 +107,7 @@ function makeVelaAdapterHarness({siftingRows=[]}={}) {
     selectedSymbol:()=>"XAUUSD",
     activeTf:"1m",
     activeChartProvider:"SiftingIO",
-    console
+    console:{warn(){},error(){},log(){}}
   };
   runInNewContext(app.slice(sourceStart,sourceEnd),context);
   return {context,filters};
@@ -132,6 +132,12 @@ test("actual Vela adapters expose bare tickers and preserve provider-specific hi
   assert.equal(bars[0].time,Math.floor(new Date(row.observed_at).getTime()/1000)*1000);
   assert.deepEqual(Array.from(filters[0]),["raw_metadata->>provider_name","eq","SiftingIO"]);
   assert.equal(context.zentrixVelaBarsCache.get("XAUUSD|1m").result.provider,"SiftingIO");
+  const setMarketCalls=[];
+  const chart={async setMarket(args){setMarketCalls.push(args);const [provider,ticker]=args.symbol.split(":");await providers[provider]().getBars(ticker,args.timeframe,{});},async historyComplete(){}};
+  const selected=await context.loadZentrixVelaMarket(chart,"XAUUSD","1m");
+  assert.equal(selected.provider,"SiftingIO");
+  assert.equal(selected.role,"primary");
+  assert.equal(setMarketCalls[0].timeframe,"1");
   await assert.rejects(()=>providers.siftingio().getBars("biquote:XAUUSD","1",{}),/provider namespace mismatch/);
 });
 
