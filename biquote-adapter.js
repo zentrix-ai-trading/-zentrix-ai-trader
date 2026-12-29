@@ -63,9 +63,24 @@ export async function fetchBiQuoteCandles(internalSymbol, timeframe = "1m", limi
   if (!BIQUOTE_TIMEFRAMES.includes(timeframe)) return { ok:false, provider:"BiQuote", error:"Unsupported BiQuote timeframe " + timeframe };
   const safeLimit = Math.max(20, Math.min(1000, Number(limit) || 350));
   const url = BIQUOTE_BASE + "/api/" + encodeURIComponent(spec.symbol) + "/ohlc?interval=" + encodeURIComponent(timeframe) + "&limit=" + safeLimit;
-  const response = await fetch(url, { signal:AbortSignal.timeout(12000), headers:{ Accept:"application/json" } });
-  let payload = null;
-  try { payload = await response.json(); } catch (_) {}
+  let response = null, payload = null, lastError = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      response = await fetch(url, { signal:AbortSignal.timeout(12000), headers:{ Accept:"application/json" } });
+      if (response.status === 429 || [500,502,503,504].includes(response.status)) {
+        const detail = await response.clone().json().catch(()=>null);
+        lastError = String(detail?.message || detail?.error || "BiQuote temporary HTTP "+response.status);
+        if (attempt < 2) { await new Promise(resolve=>setTimeout(resolve,250*(attempt+1))); continue; }
+      }
+      payload = await response.json().catch(()=>null);
+      break;
+    } catch (error) {
+      lastError = String(error?.message || error).slice(0,180);
+      if (attempt < 2) { await new Promise(resolve=>setTimeout(resolve,250*(attempt+1))); continue; }
+    }
+  }
+  if (!response) return { ok:false, provider:"BiQuote", providerSymbol:spec.symbol,
+    error:"BiQuote candle request failed after 3 attempts: "+(lastError||"network error") };
   if (!response.ok) return { ok:false, provider:"BiQuote", providerSymbol:spec.symbol, httpStatus:response.status,
     error:String(payload?.message || payload?.error || "BiQuote OHLC HTTP " + response.status).slice(0,220) };
   const normalized = normalizeBiQuoteBars(payload,timeframe);
@@ -148,7 +163,9 @@ export async function auditBiQuotePortfolio({ tickWindowMs = 10000, onProgress =
     report[symbol] = { providerSymbol:spec?.symbol || null, mapping:spec ? "mapped" : "unsupported_mapping",
       quote:{status:"not_tested"}, timeframes:{}, signalr:{connected:false,tickCount:0,lastTickAt:null} };
   }
-  const jobs = supported.map(async internal => {
+  for (let offset=0; offset<supported.length; offset+=2) {
+    const batch=supported.slice(offset,offset+2);
+    await Promise.all(batch.map(async internal => {
     const spec = resolveBiQuoteSymbol(internal);
     const quoteJob = (async()=>{
       try {
@@ -172,8 +189,8 @@ export async function auditBiQuotePortfolio({ tickWindowMs = 10000, onProgress =
     });
     await Promise.all([quoteJob,...candleJobs]);
     onProgress({symbol:internal,done:true});
-  });
-  await Promise.all(jobs);
+    }));
+  }
   let connection=null, connectionError=null;
   try {
     connection=await connectBiQuoteSignalR(supported.map(s=>resolveBiQuoteSymbol(s).symbol),{
