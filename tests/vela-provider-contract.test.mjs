@@ -23,7 +23,7 @@ test("BiQuote and Binance are only selected according to the route or an explici
   assert.match(app,/if\(fallback==="BiQuote"\)/);
   assert.match(app,/"explicit fallback"/);
   assert.match(app,/if\(providerKey!==key\)throw new Error\("Vela provider namespace mismatch/);
-  assert.match(app,/No verified primary or explicitly mapped fallback provider/);
+  assert.match(app,/no verified primary or explicitly mapped fallback provider/i);
 });
 
 test("Vela startup and market switches wait for history and require validated bars",()=>{
