@@ -3402,7 +3402,7 @@ async function syncZentrixVelaMarket() {
   zentrixVelaBarsCache.delete(symbol+"|"+timeframe);
   subscribeMarketData();
   updateAIContextPill();
-  if(velaHost){velaHost.hidden=false;velaHost.style.visibility="hidden";velaHost.setAttribute("data-zentrix-loading","true");}
+  if(velaHost){velaHost.hidden=false;velaHost.setAttribute("data-zentrix-loading","true");}
   if(!chart?.setMarket){const reason="Vela chart is not ready for a market switch.";const status=$("vela-preview-status");if(status)status.textContent=reason;return {ok:false,reason};}
   const generation=++zentrixVelaMarketChangeGeneration,status=$("vela-preview-status");
   liveCandle=null;liveLastTickAt=0;
@@ -3419,7 +3419,7 @@ async function syncZentrixVelaMarket() {
     zentrixVelaCursorState=null;zentrixVelaViewportState=null;connectZentrixVelaContextBridge();
     const drawings=syncZentrixDrawingsToVela();
     if(!drawings.ok)throw new Error(drawings.reason||"Drawing sync failed after market switch.");
-    if(velaHost){velaHost.style.visibility="visible";velaHost.removeAttribute("data-zentrix-loading");}
+    if(velaHost)velaHost.removeAttribute("data-zentrix-loading");
     $("chart-symbol").textContent=symbol;
     $("chart-price").textContent=Number(activeSnapshot.formingCandle?.close??activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
     $("chart-meta").textContent="ZENTRIX · "+tfLabels[timeframe]+" · "+activeSnapshot.barCount+" validated candles";
