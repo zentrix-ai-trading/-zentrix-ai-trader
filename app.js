@@ -558,7 +558,7 @@ function closeLiveMarketStream(manual=false){
   if(biQuoteStreamClose){try{biQuoteStreamClose();}catch(_){}biQuoteStreamClose=null;}
   const ws=liveMarketSocket;liveMarketSocket=null;
   if(ws){try{ws.onclose=null;ws.close(1000,"workspace stream reset");}catch(_){}}
-  liveCandle=null;liveStreamSymbol=null;
+  liveCandle=null;liveStreamSymbol=null;liveLastTickAt=0;liveServerOffsetMs=0;
   if(manual)liveStreamBlocked=false;
 }
 function scheduleLiveReconnect(symbol,generation){
@@ -1662,16 +1662,17 @@ function restoreLiveStreamStatus(){
 }
 async function loadFeedStatus(){
   const route=resolveProviderRoute(selectedSymbol());
-  if(route?.primaryProvider==="BiQuote"&&route?.biQuoteSymbol){
-    activeChartProvider="BiQuote";
+  if(activeChartProvider==="BiQuote"&&resolveBiQuoteSymbol(selectedSymbol())){
+    const biSpec=resolveBiQuoteSymbol(selectedSymbol());
+    const biQuoteSymbol=route?.fallbackBiQuoteSymbol||route?.providerSymbols?.biquote||biSpec.symbol;
     const snap=activeSnapshot?.symbol===selectedSymbol()&&activeSnapshot?.timeframe===activeTf?activeSnapshot:null;
     const liveAge=liveLastTickAt?Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000)):null;
-    if(liveAge!==null&&liveAge<=30){$("feed-pill").textContent="LIVE · BIQUOTE";$("feed-pill").className="pill good";$("feed-label").textContent="BIQUOTE SIGNALR · LIVE TICKS";$("feed-detail").textContent="BiQuote "+route.biQuoteSymbol+" · last verified tick "+liveAge+"s ago. Indicative reference pricing, not broker execution pricing.";return;}
+    if(liveAge!==null&&liveAge<=30){$("feed-pill").textContent="LIVE · BIQUOTE";$("feed-pill").className="pill good";$("feed-label").textContent="BIQUOTE SIGNALR · LIVE TICKS";$("feed-detail").textContent="BiQuote "+biQuoteSymbol+" · last verified tick "+liveAge+"s ago. Indicative reference pricing, not broker execution pricing.";return;}
     const fresh=Boolean(snap?.isFresh);
     $("feed-pill").textContent=snap?.barCount?(fresh?"BIQUOTE · FRESH OHLC":"BIQUOTE · STALE OHLC"):"BIQUOTE · NO DATA";
     $("feed-pill").className="pill "+(fresh?"good":snap?.barCount?"warn":"bad");
     $("feed-label").textContent=snap?.barCount?"BIQUOTE REST · "+(fresh?"CANDLES FRESH":"CANDLES STALE"):"BIQUOTE · DATA UNAVAILABLE";
-    $("feed-detail").textContent=snap?.barCount?route.quoteBasis+". "+snap.barCount+" validated candles; no recent SignalR tick has been verified.":"BiQuote is the selected provider, but no validated candle snapshot is loaded. SiftingIO status is intentionally not shown as the active feed.";
+    $("feed-detail").textContent=snap?.barCount?biSpec.quoteBasis+". "+snap.barCount+" validated candles; no recent SignalR tick has been verified. "+(route?.primaryProvider==="BiQuote"?"Primary provider.":"Explicit fallback; quote basis differs from the primary route."):"BiQuote is the selected provider, but no validated candle snapshot is loaded. SiftingIO status is intentionally not shown as the active feed.";
     return;
   }
   if(selectedSymbol()==="NASDAQ"&&activeChartProvider==="BiQuote"){$("feed-pill").textContent="BIQUOTE · UNSUPPORTED";$("feed-pill").className="pill warn";$("feed-label").textContent="NASDAQ COMPOSITE NOT MAPPED";$("feed-detail").textContent="No verified BiQuote Nasdaq Composite symbol. USTEC is Nasdaq-100 and is not an equivalent substitute.";return;}
@@ -3172,6 +3173,7 @@ async function syncZentrixVelaMarket() {
   const chart=zentrixVelaChart(),symbol=selectedSymbol(),timeframe=activeTf;
   if(!chart?.setMarket){const reason="Vela chart is not ready for a market switch.";const status=$("vela-preview-status");if(status)status.textContent=reason;return {ok:false,reason};}
   const generation=++zentrixVelaMarketChangeGeneration,status=$("vela-preview-status");
+  liveCandle=null;liveLastTickAt=0;
   if(status)status.textContent="ZENTRIX · "+symbol+" · "+timeframe+" · resolving configured provider";
   try{
     const selected=await loadZentrixVelaMarket(chart,symbol,timeframe);
