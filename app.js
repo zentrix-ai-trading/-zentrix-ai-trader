@@ -3235,7 +3235,7 @@ async function loadZentrixVelaMarket(chart,symbol,timeframe){
   const candidates=resolveZentrixVelaProviderCandidates(symbol);
   if(!candidates.length)throw new Error(symbol+" has no verified Vela provider mapping.");
   const failures=[];
-  const velaTimeframes={"1m":"1","5m":"5","15m":"15","30m":"30","1h":"60","4h":"240","1d":"D"};
+  const velaTimeframes={"1m":"1","5m":"5","15m":"15","30m":"30m","1h":"60","4h":"240","1d":"D"};
   const velaTimeframe=velaTimeframes[timeframe];
   if(!velaTimeframe)throw new Error("Unsupported Vela timeframe: "+timeframe);
   for(const candidate of candidates){
@@ -3326,7 +3326,7 @@ async function toggleZentrixVelaPreview(force = null) {
     updateAIContextPill();
     return {ok:false,reason};
   }
-  const tfMap={"1m":"1","5m":"5","15m":"15","30m":"30","1h":"60","4h":"240","1d":"D"};
+  const tfMap={"1m":"1","5m":"5","15m":"15","30m":"30m","1h":"60","4h":"240","1d":"D"};
   const timeframe=tfMap[activeTf];
   if(!timeframe){const reason="Unsupported Vela timeframe: "+activeTf;if(status)status.textContent=reason;return {ok:false,reason};}
   button.disabled=true;button.textContent="Loading Vela…";if(status)status.hidden=true;
