@@ -733,7 +733,7 @@ async function connectLiveMarketStream(){
 function applyLiveTick(tick){
   if(multiChart?.isActive())multiChart.applyTick({...tick,provider:tick.provider||"SiftingIO"});
   if(activeChartProvider==="Binance")return;
-  if(!candleSeries||liveChartContext!==selectedSymbol()+"|"+activeTf||tick.symbol!==selectedSymbol()||!Number.isFinite(Number(tick.price))||Number(tick.price)<=0)return;
+  if((!candleSeries&&!zentrixVelaPreviewActive)||liveChartContext!==selectedSymbol()+"|"+activeTf||tick.symbol!==selectedSymbol()||!Number.isFinite(Number(tick.price))||Number(tick.price)<=0)return;
   const stamp=Number(tick.timestamp),timeMs=stamp>1e12?stamp:stamp*1000;
   if(!Number.isFinite(timeMs)||timeMs<=0)return;
   const received=Date.parse(tick.received_at||"");
@@ -750,10 +750,11 @@ function applyLiveTick(tick){
     liveCandle.low=Math.min(liveCandle.low,price);
     liveCandle.close=price;
   }else return;
-  try{
-    candleSeries.update({time:liveCandle.time,open:liveCandle.open,high:liveCandle.high,low:liveCandle.low,close:liveCandle.close});
-    if(!barTimes.length||bucket>barTimes[barTimes.length-1])barTimes.push(bucket);
-  }catch(_){return;}
+  if(candleSeries){
+    try{candleSeries.update({time:liveCandle.time,open:liveCandle.open,high:liveCandle.high,low:liveCandle.low,close:liveCandle.close});}
+    catch(error){if(!zentrixVelaPreviewActive)return;console.warn("[ZENTRIX live tick] legacy series update skipped while Vela is active",error);}
+  }
+  if(!barTimes.length||bucket>barTimes[barTimes.length-1])barTimes.push(bucket);
   // Keep closed candles strictly separate from the live forming candle in activeSnapshot
   const tickRoute=resolveProviderRoute(selectedSymbol());
   const biTickSpec=resolveBiQuoteSymbol(selectedSymbol());
@@ -3178,7 +3179,7 @@ async function syncZentrixVelaMarket() {
     const result=selected.cached.result;
     activeChartProvider=result.provider;
     activeSnapshot=buildMarketDataSnapshot({symbol,timeframe,provider:result.provider,providerSymbol:result.providerSymbol,quoteBasis:result.quoteBasis,closedCandles:result.closedCandles,formingCandle:result.formingCandle,rejectedCount:result.rejected||0});
-    currentBars=activeSnapshot.closedCandles;liveCandle=activeSnapshot.formingCandle;
+    currentBars=activeSnapshot.closedCandles;liveCandle=activeSnapshot.formingCandle;barTimes=currentBars.map(bar=>bar.time);chartHasData=Boolean(currentBars.length);liveChartContext=symbol+"|"+timeframe;
     mtfBarsCache[symbol+":"+timeframe]=currentBars.slice(-180);
     runLocalAnalysisForActiveChart(false);
     zentrixVelaCursorState=null;zentrixVelaViewportState=null;connectZentrixVelaContextBridge();
@@ -3225,7 +3226,7 @@ async function toggleZentrixVelaPreview(force = null) {
     const result=selected.cached.result;
     activeChartProvider=result.provider;
     activeSnapshot=buildMarketDataSnapshot({symbol,timeframe:activeTf,provider:result.provider,providerSymbol:result.providerSymbol,quoteBasis:result.quoteBasis,closedCandles:result.closedCandles,formingCandle:result.formingCandle,rejectedCount:result.rejected||0});
-    currentBars=activeSnapshot.closedCandles;liveCandle=activeSnapshot.formingCandle;
+    currentBars=activeSnapshot.closedCandles;liveCandle=activeSnapshot.formingCandle;barTimes=currentBars.map(bar=>bar.time);chartHasData=Boolean(currentBars.length);liveChartContext=symbol+"|"+activeTf;
     mtfBarsCache[symbol+":"+activeTf]=currentBars.slice(-180);
     zentrixVelaPreviewActive=true;
     runLocalAnalysisForActiveChart(false);
