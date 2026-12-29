@@ -2,37 +2,31 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+const app=readFileSync(new URL("../app.js",import.meta.url),"utf8");
 
-test("Vela market analysis uses its exact BiQuote chart snapshot", () => {
-  const start = app.indexOf('async function runAnalysis(prompt)');
-  const end = app.indexOf('async function ', start + 30);
-  assert.notEqual(start, -1, "runAnalysis must exist");
-  const source = app.slice(start, end === -1 ? undefined : end);
-  const velaBranch = source.indexOf("else if(zentrixVelaPreviewActive)");
-  const legacyRefresh = source.indexOf('setAnalysisStage("Refreshing all seven timeframes for "+symbol+"…",true)');
-  assert.notEqual(velaBranch, -1, "Vela must have an explicit analysis route");
-  assert.ok(legacyRefresh > velaBranch, "Vela route must run before the legacy provider refresh route");
-  const route = source.slice(velaBranch, legacyRefresh);
-  assert.match(route, /zentrixVelaBarsCache\.get\(activeKey\)/, "active candles must come from the Vela-loaded cache");
-  assert.match(route, /provider:"BiQuote"/, "snapshot provider must be BiQuote");
-  assert.match(route, /fetchBiQuoteCandles\(symbol,tf,250\)/, "other timeframes must use BiQuote");
-  assert.match(route, /buildSnapshotAnalysisPayload\(activeSnapshot,localMtfAnalysis,tfBars\)/, "analysis payload must be built from the validated snapshot");
-  assert.match(route, /trusted_for_trade_analysis=false/, "indicative BiQuote data must not qualify trades");
-  assert.doesNotMatch(route, /syncMarket\(/, "Vela analysis must not silently refresh another provider");
-  const guardedServerCall = source.indexOf('if(!useDirectBinance&&!zentrixVelaPreviewActive){');
-  const serverInvoke = source.indexOf('supabase.functions.invoke("zentrix-analyze"');
-  assert.ok(guardedServerCall >= 0 && serverInvoke > guardedServerCall, "server SiftingIO analysis must not overwrite the BiQuote Vela payload");
-  assert.match(route, /requiredFrames\.filter\(tf=>tf!==requestedTimeframe\)/, "timeframe requests must use the timeframe captured when analysis began");
-  assert.match(route, /analyzeMultiTimeframe\(symbol,tfBars,\{activeTimeframe:requestedTimeframe,skipFreshness:false\}\)/, "MTF analysis must use the captured timeframe, not a later UI selection");
-  assert.match(source, /const useDirectBinance=Boolean\(marketMode&&!zentrixVelaPreviewActive&&/, "Binance must not bypass the BiQuote Vela chart for crypto analysis");
-  assert.match(route, /selectedSymbol\(\)!==symbol\|\|activeTf!==requestedTimeframe/, "discard results if the user changes market or timeframe mid-request");
+test("Vela market analysis uses its exact BiQuote chart snapshot",()=>{
+  const start=app.indexOf("async function runAnalysis(prompt)");
+  const end=app.indexOf("\n$(\"chat-form\")",start);
+  assert.notEqual(start,-1,"runAnalysis must exist");
+  assert.ok(end>start,"runAnalysis block must have a closing boundary");
+  const source=app.slice(start,end);
+  const route=source.indexOf("if(zentrixVelaPreviewActive){");
+  assert.notEqual(route,-1,"Vela must have an explicit analysis route");
+  assert.match(source,/const activeEntry=zentrixVelaBarsCache\.get\(activeKey\)/);
+  assert.match(source,/provider:selectedProvider/);
+  assert.match(source,/fetchZentrixProviderHistory\(selectedProvider,symbol,tf,250\)/);
+  assert.match(source,/buildSnapshotAnalysisPayload\(activeSnapshot,localMtfAnalysis,tfBars\)/);
+  assert.match(source,/trusted_for_trade_analysis=false/);
+  assert.match(source,/requiredFrames\.filter\(frame=>frame!==requestedTimeframe\)/);
+  assert.match(source,/analyzeMultiTimeframe\(symbol,tfBars,\{activeTimeframe:requestedTimeframe,skipFreshness:false\}\)/);
+  assert.match(source,/selectedSymbol\(\)!==symbol\|\|activeTf!==requestedTimeframe/);
+  assert.doesNotMatch(source,/fetchBinanceCandles|SiftingIO|siftingio|Binance|binance|zentrix-price-sync/);
 });
 
-test("Vela startup does not initialize the removed legacy chart engine", () => {
-  const start = app.indexOf("function showWorkspace(session)");
-  const end = app.indexOf("\n\n", start);
-  const startup = app.slice(start, end === -1 ? undefined : end);
-  assert.doesNotMatch(startup, /initChart\(\)/);
-  assert.match(startup, /toggleZentrixVelaPreview\(true\)/);
+test("Vela startup does not initialize the removed legacy chart engine",()=>{
+  const start=app.indexOf("function showWorkspace(session)");
+  const end=app.indexOf("\n\n",start);
+  const startup=app.slice(start,end===-1?undefined:end);
+  assert.doesNotMatch(startup,/initChart\(\)/);
+  assert.match(startup,/toggleZentrixVelaPreview\(true\)/);
 });

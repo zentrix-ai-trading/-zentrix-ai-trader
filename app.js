@@ -35,13 +35,56 @@ import {
   executeChartAction,
 } from "./chart-actions.js";
 import { fetchBiQuoteCandles, connectBiQuoteSignalR, auditBiQuotePortfolio, resolveBiQuoteSymbol, resolveBiQuoteInternalSymbol, BIQUOTE_SYMBOLS } from "./biquote-adapter.js";
-import {
-  resolveProviderRoute,
-  fetchBinanceCandles,
-  buildBinanceKlineStreamUrl,
-} from "./provider-router.js";
+import { resolveProviderRoute } from "./provider-router.js";
 
 const $ = id => document.getElementById(id);
+
+// ZENTRIX is the only public-facing market-data brand. Provider identities remain
+// internal to routing, validation and audit metadata; never rewrite data or symbols.
+const ZENTRIX_PROVIDER_BRAND_RULES = [
+  /BiQuote/gi,
+];
+function brandZentrixVisibleText(value) {
+  let branded = String(value ?? "");
+  for (const rule of ZENTRIX_PROVIDER_BRAND_RULES) branded = branded.replace(rule, "ZENTRIX");
+  return branded;
+}
+function applyZentrixProviderBranding(root = document.body) {
+  if (!root) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode, parent = node.parentElement;
+    if (parent && !/^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|INPUT)$/i.test(parent.tagName) &&
+        /BiQuote/i.test(node.nodeValue || "")) nodes.push(node);
+  }
+  for (const node of nodes) node.nodeValue = brandZentrixVisibleText(node.nodeValue);
+  const elements = root.nodeType === Node.ELEMENT_NODE ? [root, ...root.querySelectorAll("*")] : [...root.querySelectorAll("*")];
+  for (const element of elements) for (const attr of ["title","aria-label","data-tooltip"]) {
+    const value=element.getAttribute?.(attr);
+    if(value&&/BiQuote/i.test(value))element.setAttribute(attr,brandZentrixVisibleText(value));
+  }
+}
+if (typeof document !== "undefined" && document.body) {
+  applyZentrixProviderBranding();
+  const zentrixBrandObserver = new MutationObserver(records => {
+    for (const record of records) {
+      if(record.type==="characterData"&&/BiQuote/i.test(record.target.nodeValue||"")){
+        record.target.nodeValue=brandZentrixVisibleText(record.target.nodeValue);
+      }else if(record.type==="attributes"){
+        const value=record.target.getAttribute(record.attributeName);
+        if(value&&/BiQuote/i.test(value))record.target.setAttribute(record.attributeName,brandZentrixVisibleText(value));
+      }else{
+        for(const node of record.addedNodes||[]){
+          if(node.nodeType===Node.TEXT_NODE&&/BiQuote/i.test(node.nodeValue||""))node.nodeValue=brandZentrixVisibleText(node.nodeValue);
+          else if(node.nodeType===Node.ELEMENT_NODE)applyZentrixProviderBranding(node);
+        }
+      }
+    }
+  });
+  zentrixBrandObserver.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["title","aria-label","data-tooltip"]});
+}
+
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -49,84 +92,13 @@ let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m",
 let drawingUndoStack=[],drawingRedoStack=[],drawingHistoryKey="",drawingHistoryLimit=100;
 let activeConversationId=null, chatConversations=[], chatSaveTimer=null, chatRestoreInProgress=false;
 let aiOverlaySelection=[],aiStructureDrawings=[],aiActionDrawings=[],userDrawings=[],activeDrawTool=null,drawingDraft=null,selectedUserDrawingId=null,dragState=null,drawIdCounter=0;
-let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null, activeChartProvider="SiftingIO";
+let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null, activeChartProvider=null;
 let liveMarketSocket=null,liveReconnectTimer=null,liveReconnectAttempt=0,liveStreamSymbol=null,liveStreamBlocked=false,liveLastTickAt=0,liveServerOffsetMs=0,liveCandle=null,liveCandlePartial=true,liveStreamGeneration=0,liveChartContext=null,liveStreamConnectedAtMs=0,biQuoteStreamClose=null;
 let enabledLayers=new Set(DEFAULT_ENABLED_LAYERS), currentBars=[], activeSnapshot=null, localMtfAnalysis=null, lastHitBoxes=[], lastRenderedIds=new Set(), hoveredDrawingId=null, chartLoadGeneration=0;
 let cursorState=null, pinnedCursor=null, multiChart=null, setupFilter="all", plottedSetupDrawings=[], mtfBarsCache={};
 const tfLabels={"1m":"1 minute","5m":"5 minutes","15m":"15 minutes","30m":"30 minutes","1h":"1 hour","4h":"4 hours","1d":"1 day"};
 const tfSeconds={...TIMEFRAME_SECONDS};
 const tfMaxAgeMs={...TIMEFRAME_MAX_AGE_MS};
-const chartSnapshotCache=new Map();
-function rememberChartSnapshot(symbol,timeframe,provider,snapshot){
- if(!snapshot?.barCount)return;
- const key=symbol+"|"+timeframe;
- chartSnapshotCache.delete(key);
- chartSnapshotCache.set(key,{provider,snapshot,storedAt:Date.now()});
- while(chartSnapshotCache.size>24)chartSnapshotCache.delete(chartSnapshotCache.keys().next().value);
-}
-let chartPrewarmGeneration=0;
-function prewarmAdjacentChartSnapshots(activeSymbol,timeframe){
- const generation=++chartPrewarmGeneration;
- const select=$("symbol");
- if(!select||!currentSession)return;
- const options=[...select.options].map(o=>o.value).filter(Boolean);
- const index=options.indexOf(activeSymbol);
- const candidates=[options[index+1],options[index-1]].filter((symbol,i,arr)=>symbol&&symbol!==activeSymbol&&arr.indexOf(symbol)===i);
- const warm=async symbol=>{
-  if(generation!==chartPrewarmGeneration||chartSnapshotCache.has(symbol+"|"+timeframe))return;
-  const route=resolveProviderRoute(symbol);
-  if(!route||route.primaryProvider!=="SiftingIO")return;
-  try{
-   const {data,error}=await supabase.from("market_data")
-    .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
-    .eq("instrument_symbol",symbol).eq("timeframe",timeframe)
-    .filter("raw_metadata->>provider_name","eq","SiftingIO")
-    .order("observed_at",{ascending:false}).limit(350);
-   if(generation!==chartPrewarmGeneration||error||!data?.length)return;
-   const validated=validateClosedCandles(data,timeframe);
-   if(!validated.bars.length)return;
-   const snapshot=buildMarketDataSnapshot({symbol,timeframe,provider:"SiftingIO",providerSymbol:route.providerSymbols.siftingio,quoteBasis:route.quoteBasis,closedCandles:validated.bars,rejectedCount:validated.rejected.length,duplicatesRemoved:validated.duplicatesRemoved});
-   if(snapshot.barCount)rememberChartSnapshot(symbol,timeframe,"SiftingIO",snapshot);
-   console.debug("[ZENTRIX chart-prewarm]",{symbol,timeframe,provider:"SiftingIO",bars:snapshot.barCount,cacheReady:Boolean(snapshot.barCount)});
-  }catch(error){console.debug("[ZENTRIX chart-prewarm] skipped",symbol,error?.message||error);}
- };
- const schedule=window.requestIdleCallback||((fn)=>setTimeout(fn,250));
- candidates.forEach(symbol=>schedule(()=>{if(generation===chartPrewarmGeneration)void warm(symbol);},{timeout:1800}));
-}
-
-function renderCachedChartSnapshot(symbol,timeframe,route){
- const entry=chartSnapshotCache.get(symbol+"|"+timeframe);
- if(!entry?.snapshot?.closedCandles?.length||!candleSeries)return false;
- if(route?.primaryProvider==="Binance"&&entry.provider!=="Binance")return false;
- if(route?.primaryProvider==="BiQuote"&&entry.provider!=="BiQuote")return false;
- if(route?.primaryProvider==="Binance"&&entry.provider!=="Binance")return false;
- if(route?.primaryProvider==="SiftingIO"&&entry.provider!=="SiftingIO")return false;
- const previousHasData=chartHasData,old=entry.snapshot;
- const snapshot=buildMarketDataSnapshot({
-  symbol,timeframe,provider:entry.provider,providerSymbol:old.providerSymbol,
-  quoteBasis:old.quoteBasis,closedCandles:old.closedCandles,
-  formingCandle:entry.provider==="Binance"?old.formingCandle:null
- });
- if(!snapshot.barCount)return false;
- activeChartProvider=entry.provider;activeSnapshot=snapshot;
- const series=snapshot.chartCandles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
- candleSeries.setData(series);barTimes=series.map(b=>b.time);currentBars=snapshot.closedCandles;
- liveCandle=snapshot.formingCandle;mtfBarsCache[symbol+":"+timeframe]=currentBars.slice(-180);
- runLocalAnalysisForActiveChart(false);
- if(!previousHasData)chart.timeScale().fitContent();
- chartHasData=true;liveChartContext=symbol+"|"+timeframe;
- $("chart-symbol").textContent=symbol+" · "+(snapshot.providerSymbol||symbol);
- $("chart-price").textContent=Number(snapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
- $("chart-time").textContent="CACHED SNAPSHOT · "+new Date((snapshot.latestCandleTime+(tfSeconds[timeframe]||60))*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
- $("chart-meta").textContent=tfLabels[timeframe]+" · "+entry.provider+" · "+snapshot.barCount+" cached candles · revalidating";
- $("chart-empty").style.display="none";
- $("feed-pill").textContent="CACHE · VERIFYING";$("feed-pill").className="pill warn";
- $("feed-label").textContent="CACHED SNAPSHOT · REVALIDATING";
- $("feed-detail").textContent="Showing previously validated "+entry.provider+" candles immediately while ZENTRIX checks the latest stored/provider data. Cached prices are not represented as a live feed.";
- updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();updateAIContextPill();
- return true;
-}
-
 function kolkataDate(time,withDate=true){
  const ms=typeof time==="number"?time*1000:time&&typeof time==="object"?Date.UTC(time.year,time.month-1,time.day):NaN;
  if(!Number.isFinite(ms))return "";
@@ -194,7 +166,7 @@ function updateAIContextPill(){
  const tf=snap?.timeframe||activeTf;
  const pSym=snap?.snapshot?.providerSymbol||(activeSnapshot?.symbol===sym?activeSnapshot.providerSymbol:null);
  const symLabel=pSym&&pSym!==sym?`${sym} (${pSym})`:sym;
- const px=snap?.lastPrice??Number(($("chart-price")?.textContent||"").replace(/,/g,""));
+ const px=snap?.formingCandle?.close??snap?.lastPrice??(zentrixVelaRequired?NaN:Number(($("chart-price")?.textContent||"").replace(/,/g,"")));
  const parts=[`${symLabel} · ${tf.toUpperCase()}`];
  if(Number.isFinite(px)&&px>0)parts.push(`Px ${formatPrice(px)}`);
  if(pinnedCursor)parts.push(`PIN ${formatPrice(pinnedCursor.price)}`);
@@ -231,59 +203,84 @@ function updateMtfMatrixUI(analysis){
 }
 let zentrixVelaPreview = null;
 let zentrixVelaPreviewActive = false;
+let zentrixVelaRequired = true;
 let zentrixVelaBarsCache = new Map();
 let zentrixVelaDrawingIds = new Map();
 let zentrixVelaCursorState = null;
 let zentrixVelaViewportState = null;
 let zentrixVelaCrosshairOff = null;
 let zentrixVelaViewportOff = null;
+const zentrixVelaLiveSubscriptions = new Set();
+function emitZentrixVelaLiveBar(providerKey,internalSymbol,interval,bar){
+  const providerName="BiQuote";
+  const payload={time:Number(bar.time)*1000,open:Number(bar.open),high:Number(bar.high),low:Number(bar.low),close:Number(bar.close),...(Number.isFinite(Number(bar.volume))?{volume:Number(bar.volume)}:{})};
+  if(!Number.isFinite(payload.time)||![payload.open,payload.high,payload.low,payload.close].every(Number.isFinite))return false;
+  let delivered=false;
+  for(const subscription of [...zentrixVelaLiveSubscriptions]){
+    if(subscription.provider!==providerName||subscription.internal!==internalSymbol||subscription.timeframe!==interval)continue;
+    try{subscription.onBar(payload);delivered=true;}catch(error){console.warn("[ZENTRIX Vela live subscription]",error);}
+  }
+  return delivered;
+}
+let zentrixVelaMarketOff = null;
+let zentrixVelaLoadStartOff = null;
+let zentrixVelaLoadEndOff = null;
 let zentrixVelaSyncQueued = false;
 
 function buildConversationChartContext(symbol){
- const mcSnap=multiChart?.isActive()?multiChart.getActiveSnapshot():null;
- const targetSymbol=mcSnap?.symbol||symbol;
- const targetTf=mcSnap?.timeframe||activeTf;
+ const mcSnap=!zentrixVelaRequired&&multiChart?.isActive()?multiChart.getActiveSnapshot():null;
+ const targetSymbol=zentrixVelaRequired?selectedSymbol():(mcSnap?.symbol||symbol);
+ const targetTf=zentrixVelaRequired?activeTf:(mcSnap?.timeframe||activeTf);
  const targetRoute=resolveProviderRoute(targetSymbol);
- const velaEntry=zentrixVelaPreviewActive?zentrixVelaBarsCache.get(targetSymbol+"|"+targetTf):null;
+ const velaEntryRaw=zentrixVelaPreviewActive?zentrixVelaBarsCache.get(targetSymbol+"|"+targetTf):null;
+ const velaEntry=velaEntryRaw?.result?.provider===activeChartProvider?velaEntryRaw:null;
  const velaFresh=Boolean(velaEntry?.result?.ok&&Date.now()-velaEntry.storedAt<=Math.max(120000,tfMaxAgeMs[targetTf]||120000));
+ const velaCandidate=resolveZentrixVelaProviderCandidates(targetSymbol).find(item=>item.provider===(velaEntry?.result?.provider||activeChartProvider))||resolveZentrixVelaProviderCandidates(targetSymbol)[0]||null;
+ const velaProvider=velaEntry?.result?.provider||velaCandidate?.provider||"unavailable";
+ const velaProviderSymbol=velaEntry?.result?.providerSymbol||velaCandidate?.providerSymbol||targetSymbol;
+ const velaQuoteBasis=velaEntry?.result?.quoteBasis||(velaProvider==="BiQuote"?resolveBiQuoteSymbol(targetSymbol)?.quoteBasis:targetRoute?.quoteBasis)||"provider quote basis unavailable";
  const velaSnapshot=velaFresh?buildMarketDataSnapshot({
-  symbol:targetSymbol,timeframe:targetTf,provider:velaEntry.result.provider||targetRoute?.primaryProvider||"unavailable",
-  providerSymbol:velaEntry.result.providerSymbol||targetRoute?.providerSymbols?.[velaEntry.result.provider==="Binance"?"binance":"siftingio"]||targetSymbol,
-  quoteBasis:velaEntry.result.quoteBasis||targetRoute?.quoteBasis||"validated provider reference",
+  symbol:targetSymbol,timeframe:targetTf,provider:velaProvider,
+  providerSymbol:velaProviderSymbol,quoteBasis:velaQuoteBasis,
   closedCandles:velaEntry.result.closedCandles||[],formingCandle:velaEntry.result.formingCandle||null
  }):null;
- const snap=mcSnap?.snapshot
-  ||(zentrixVelaPreviewActive?(velaSnapshot||buildMarketDataSnapshot({
-   symbol:targetSymbol,timeframe:targetTf,provider:"BiQuote",
-   providerSymbol:resolveBiQuoteSymbol(targetSymbol)?.symbol||targetSymbol,
-   quoteBasis:resolveBiQuoteSymbol(targetSymbol)?.quoteBasis||"BiQuote data unavailable",
-   closedCandles:[],formingCandle:null
-  })):null)
-  ||(activeSnapshot&&activeSnapshot.symbol===targetSymbol&&activeSnapshot.timeframe===targetTf?activeSnapshot:null)
-  ||buildMarketDataSnapshot({
-   symbol:targetSymbol,timeframe:targetTf,provider:activeChartProvider,
-   providerSymbol:targetRoute?.providerSymbols?.[activeChartProvider==="Binance"?"binance":"siftingio"]||targetSymbol,
-   quoteBasis:targetRoute?.quoteBasis||null,
-   closedCandles:currentBars.filter(b=>b.closed!==false),formingCandle:liveCandle
-  });
+ const snap=zentrixVelaRequired
+  ?(velaSnapshot||buildMarketDataSnapshot({
+    symbol:targetSymbol,timeframe:targetTf,provider:velaProvider,
+    providerSymbol:velaProviderSymbol,quoteBasis:velaQuoteBasis,
+    closedCandles:[],formingCandle:null
+   }))
+  :(mcSnap?.snapshot
+    ||(zentrixVelaPreviewActive?(velaSnapshot||buildMarketDataSnapshot({
+      symbol:targetSymbol,timeframe:targetTf,provider:velaProvider,
+      providerSymbol:velaProviderSymbol,quoteBasis:velaQuoteBasis,
+      closedCandles:[],formingCandle:null
+    })):null)
+    ||(activeSnapshot&&activeSnapshot.symbol===targetSymbol&&activeSnapshot.timeframe===targetTf?activeSnapshot:null)
+    ||buildMarketDataSnapshot({
+      symbol:targetSymbol,timeframe:targetTf,provider:activeChartProvider,
+      providerSymbol:targetRoute?.providerSymbols?.biquote||targetSymbol,
+      quoteBasis:targetRoute?.quoteBasis||null,
+      closedCandles:currentBars.filter(b=>b.closed!==false),formingCandle:liveCandle
+    }));
  const finite=(v)=>typeof v==="number"&&Number.isFinite(v)?v:null;
  const text=(v,max=120)=>typeof v==="string"?v.slice(0,max):null;
  let viewport=null;
  try{
-  const vis=zentrixVelaPreviewActive&&zentrixVelaViewportState?{from:zentrixVelaViewportState.from,to:zentrixVelaViewportState.to}:mcSnap?.visibleRange||(chart?.timeScale?.().getVisibleRange?.());
-  const visBars=mcSnap?.bars||snap.chartCandles||[];
+  const vis=zentrixVelaRequired?(zentrixVelaPreviewActive&&zentrixVelaViewportState?{from:zentrixVelaViewportState.from,to:zentrixVelaViewportState.to}:null):(zentrixVelaPreviewActive&&zentrixVelaViewportState?{from:zentrixVelaViewportState.from,to:zentrixVelaViewportState.to}:mcSnap?.visibleRange||(chart?.timeScale?.().getVisibleRange?.()));
+  const visBars=zentrixVelaRequired?(snap.chartCandles||[]):(mcSnap?.bars||snap.chartCandles||[]);
   if(vis&&Array.isArray(visBars)&&visBars.length){
    const inside=visBars.filter(b=>b.time>=Number(vis.from)&&b.time<=Number(vis.to));
    viewport={from:finite(Number(vis.from)),to:finite(Number(vis.to)),visible_bars:inside.length,visible_high:inside.length?Math.max(...inside.map(b=>b.high)):null,visible_low:inside.length?Math.min(...inside.map(b=>b.low)):null};
   }
  }catch(_){}
- const activeCursor=zentrixVelaPreviewActive?(pinnedCursor||zentrixVelaCursorState||cursorState||mcSnap?.cursor||null):(pinnedCursor||cursorState||mcSnap?.cursor||null);
+ const activeCursor=zentrixVelaRequired?(pinnedCursor||zentrixVelaCursorState||null):(zentrixVelaPreviewActive?(pinnedCursor||zentrixVelaCursorState||cursorState||mcSnap?.cursor||null):(pinnedCursor||cursorState||mcSnap?.cursor||null));
  const cursorContext=activeCursor?{pinned:Boolean(pinnedCursor),symbol:text(activeCursor.symbol||targetSymbol,30),timeframe:text(activeCursor.timeframe||targetTf,10),price:finite(activeCursor.price),time:finite(activeCursor.time),time_ist:activeCursor.time?kolkataDate(activeCursor.time,true)+" IST":null,candle:activeCursor.candle?{open:finite(activeCursor.candle.open),high:finite(activeCursor.candle.high),low:finite(activeCursor.candle.low),close:finite(activeCursor.candle.close)}:null}:null;
  return buildCompactAIContext(snap,{
-  layoutMode:multiChart?.isActive()?"four_chart":"single_chart",
-  multiChartPanels:multiChart?.isActive()?multiChart.getAllSnapshots():null,
+  layoutMode:zentrixVelaRequired?"single_chart":(multiChart?.isActive()?"four_chart":"single_chart"),
+  multiChartPanels:zentrixVelaRequired?null:(multiChart?.isActive()?multiChart.getAllSnapshots():null),
   activeAnalysis:localMtfAnalysis?.symbol===targetSymbol?localMtfAnalysis:null,
-  serverAnalysis:latestAnalysis?.symbol===targetSymbol?latestAnalysis:null,
+  serverAnalysis:!zentrixVelaRequired&&latestAnalysis?.symbol===targetSymbol?latestAnalysis:null,
   viewport,
   cursor:cursorContext,
   userDrawings,
@@ -502,7 +499,7 @@ async function loadConversation(conversationId){
  else $("chat-log").innerHTML="<div class='welcome-state'><div class='welcome-icon'>✦</div><h3>What should we analyse?</h3><p>Ask about a market, a setup, or the price structure.</p></div>";
  try{localStorage.setItem(drawingStorageKey(),JSON.stringify(userDrawings));}catch(_){}
  chartHasData=false;calculatePosition();drawChartOverlays();
- await loadChart();await loadFeedStatus();await loadFundamentals(selectedSymbol());subscribeMarketData();
+ await loadChart();await loadFeedStatus();subscribeMarketData();
  refreshConversationSelect(conversationId);chatRestoreInProgress=false;
 }
 async function createNewConversation(){
@@ -532,25 +529,7 @@ function showAuth(){$("auth-view").classList.remove("hidden");$("workspace").cla
 function subscribeMarketData(){
   if(marketDataChannel){supabase.removeChannel(marketDataChannel);marketDataChannel=null;}
   pendingRealtimeRow=null;
-  if(!currentSession)return;
-  const symbol=selectedSymbol();
-  const route=resolveProviderRoute(symbol);
-  // Never subscribe a Binance-routed crypto chart to Supabase SiftingIO crypto spot rows.
-  if(route?.browserDirectRest&&route.primaryProvider==="Binance")return;
-  marketDataChannel=supabase.channel("zentrix-market-"+symbol)
-    .on("postgres_changes",{event:"*",schema:"public",table:"market_data",filter:"instrument_symbol=eq."+symbol},payload=>{
-      if(payload.new?.timeframe!==activeTf||payload.new?.instrument_symbol!==selectedSymbol())return;
-      const incoming=payload.new;
-      if(!pendingRealtimeRow||Date.parse(incoming.observed_at)>Date.parse(pendingRealtimeRow.observed_at))pendingRealtimeRow=incoming;
-      if(realtimeReloadTimer)clearTimeout(realtimeReloadTimer);
-      realtimeReloadTimer=setTimeout(()=>{
-        const newest=pendingRealtimeRow;pendingRealtimeRow=null;
-        if(latestAnalysis)latestAnalysis.stale=true;
-        try{applyRealtimeCandle(newest);chart?.timeScale().scrollToRealTime();}
-        catch(_){loadChart();}
-        
-      },100);
-    }).subscribe(status=>{if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"){$("feed-label").textContent="LIVE UPDATES DISCONNECTED";}});
+  // Vela requests validated history from BiQuote directly; no legacy market_data subscription is used.
 }
 function closeLiveMarketStream(manual=false){
   ++liveStreamGeneration;
@@ -558,7 +537,7 @@ function closeLiveMarketStream(manual=false){
   if(biQuoteStreamClose){try{biQuoteStreamClose();}catch(_){}biQuoteStreamClose=null;}
   const ws=liveMarketSocket;liveMarketSocket=null;
   if(ws){try{ws.onclose=null;ws.close(1000,"workspace stream reset");}catch(_){}}
-  liveCandle=null;liveStreamSymbol=null;
+  liveCandle=null;liveStreamSymbol=null;liveLastTickAt=0;liveServerOffsetMs=0;
   if(manual)liveStreamBlocked=false;
 }
 function scheduleLiveReconnect(symbol,generation){
@@ -570,20 +549,21 @@ function scheduleLiveReconnect(symbol,generation){
   liveReconnectTimer=setTimeout(()=>connectLiveMarketStream(),delay);
 }
 async function connectLiveMarketStream(){
-  if(!currentSession||document.visibilityState==="hidden"||liveStreamBlocked)return;
+  if(!currentSession||document.visibilityState==="hidden"||liveStreamBlocked||(zentrixVelaRequired&&(!zentrixVelaPreviewActive||!activeChartProvider)))return;
   const symbol=selectedSymbol();
   const route=resolveProviderRoute(symbol);
-  if(symbol==="NASDAQ"&&!route?.biQuoteSymbol){closeLiveMarketStream(false);activeChartProvider="BiQuote";$("feed-pill").textContent="BIQUOTE · UNSUPPORTED";$("feed-pill").className="pill warn";$("feed-label").textContent="NASDAQ COMPOSITE NOT MAPPED";$("feed-detail").textContent="No verified BiQuote Nasdaq Composite symbol. USTEC is Nasdaq-100, not Nasdaq Composite. SiftingIO is not used as a fallback.";return;}
-  if(route?.primaryProvider==="BiQuote"&&route?.biQuoteSymbol){
-    // Provider selection follows the instrument route, never the previous chart state.
-    activeChartProvider="BiQuote";
+  if(symbol==="NASDAQ"&&!route?.biQuoteSymbol){closeLiveMarketStream(false);activeChartProvider="BiQuote";$("feed-pill").textContent="BIQUOTE · UNSUPPORTED";$("feed-pill").className="pill warn";$("feed-label").textContent="NASDAQ COMPOSITE NOT MAPPED";$("feed-detail").textContent="No verified BiQuote Nasdaq Composite symbol. USTEC is Nasdaq-100, not Nasdaq Composite. No alternate data provider is used.";return;}
+  if(activeChartProvider==="BiQuote"&&resolveBiQuoteSymbol(symbol)){
+    // The selected Vela provider may be an explicitly labelled fallback, not only the route's primary.
+    const biSpec=resolveBiQuoteSymbol(symbol);
+    const biQuoteSymbol=route?.fallbackBiQuoteSymbol||route?.providerSymbols?.biquote||biSpec.symbol;
     const streamKey=symbol+"|BiQuote";
     if(liveStreamSymbol===streamKey&&liveMarketSocket&&[WebSocket.OPEN,WebSocket.CONNECTING].includes(liveMarketSocket.readyState))return;
     closeLiveMarketStream(false);
     const generation=liveStreamGeneration;liveStreamSymbol=streamKey;liveCandle=null;liveStreamConnectedAtMs=Date.now();
-    $("feed-label").textContent="CONNECTING BIQUOTE SIGNALR";$("feed-detail").textContent="Negotiating BiQuote SignalR and subscribing to "+route.biQuoteSymbol+". No API key required for public reads.";
+    $("feed-label").textContent="CONNECTING BIQUOTE SIGNALR";$("feed-detail").textContent="Negotiating BiQuote SignalR and subscribing to "+biQuoteSymbol+". No API key required for public reads.";
     try{
-      const connection=await connectBiQuoteSignalR([route.biQuoteSymbol],{
+      const connection=await connectBiQuoteSignalR([biQuoteSymbol],{
         onState:(state,detail)=>{
           if(generation!==liveStreamGeneration)return;
           if(state==="transport_connected"){
@@ -601,10 +581,10 @@ async function connectLiveMarketStream(){
         },
         onTick:(raw)=>{
           if(generation!==liveStreamGeneration||symbol!==selectedSymbol()||activeChartProvider!=="BiQuote")return;
-          if(String(raw?.symbol||"").toUpperCase()!==route.biQuoteSymbol)return;
+          if(String(raw?.symbol||"").toUpperCase()!==biQuoteSymbol)return;
           const price=Number(raw?.mid),bid=Number(raw?.bid),ask=Number(raw?.ask),stamp=Date.parse(raw?.timestamp||"");
           if(!Number.isFinite(price)||price<=0||!Number.isFinite(stamp))return;
-          applyLiveTick({provider:"BiQuote",symbol,provider_symbol:route.biQuoteSymbol,price,bid:Number.isFinite(bid)&&bid>0?bid:null,ask:Number.isFinite(ask)&&ask>=bid?ask:null,timestamp:stamp,received_at:new Date().toISOString()});
+          applyLiveTick({provider:"BiQuote",symbol,provider_symbol:biQuoteSymbol,price,bid:Number.isFinite(bid)&&bid>0?bid:null,ask:Number.isFinite(ask)&&ask>=bid?ask:null,timestamp:stamp,received_at:new Date().toISOString()});
         }
       });
       if(generation!==liveStreamGeneration){connection.close();return;}
@@ -616,123 +596,13 @@ async function connectLiveMarketStream(){
     }
     return;
   }
-  if(route?.browserDirectWs&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO"){
-    const wsTf=activeTf;
-    const wsUrl=buildBinanceKlineStreamUrl(symbol,wsTf);
-    const streamKey=symbol+"|"+wsTf;
-    if(liveMarketSocket&&liveStreamSymbol===streamKey&&[WebSocket.OPEN,WebSocket.CONNECTING].includes(liveMarketSocket.readyState))return;
-    closeLiveMarketStream(false);
-    const generation=liveStreamGeneration;
-    liveStreamSymbol=streamKey;liveCandle=null;liveStreamConnectedAtMs=0;
-    try{
-      const ws=new WebSocket(wsUrl);liveMarketSocket=ws;
-      $("feed-label").textContent="CONNECTING BINANCE PUBLIC STREAM";
-      $("feed-detail").textContent="Connecting directly to public Binance Vision kline stream ("+route.providerSymbols.binance+" "+wsTf+"). Zero API keys required; USDT spot proxy.";
-      ws.onopen=()=>{
-        if(generation!==liveStreamGeneration)return;
-        liveReconnectAttempt=0;liveStreamConnectedAtMs=Date.now();
-        $("feed-label").textContent="LIVE · BINANCE PUBLIC SPOT";
-        $("feed-pill").textContent="LIVE · BINANCE";$("feed-pill").className="pill good";
-      };
-      ws.onmessage=event=>{
-        if(generation!==liveStreamGeneration||streamKey!==selectedSymbol()+"|"+activeTf)return;
-        let msg;try{msg=JSON.parse(event.data);}catch(_){return;}
-        const k=msg?.k;if(!k)return;
-        const barTime=Math.floor(Number(k.t)/1000);
-        const o=Number(k.o),h=Number(k.h),l=Number(k.l),c=Number(k.c);
-        if(![barTime,o,h,l,c].every(Number.isFinite)||h<Math.max(o,c,l)||l>Math.min(o,c,h))return;
-        liveLastTickAt=Date.now();liveServerOffsetMs=0;
-        const isClosed=k.x===true;
-        const bar={time:barTime,open:o,high:h,low:l,close:c,closed:isClosed};
-        if(isClosed){
-          if(!currentBars.length||barTime>currentBars[currentBars.length-1].time)currentBars.push(bar);
-          else if(currentBars[currentBars.length-1].time===barTime)currentBars[currentBars.length-1]=bar;
-          liveCandle=null;
-          mtfBarsCache[symbol+":"+wsTf]=currentBars.slice(-180);
-          if(latestAnalysis?.symbol===symbol)latestAnalysis.stale=true;
-          runLocalAnalysisForActiveChart(false);
-        }else{
-          liveCandle={...bar,partial:false};
-        }
-        try{
-          candleSeries?.update({time:bar.time,open:bar.open,high:bar.high,low:bar.low,close:bar.close});
-          if(!barTimes.length||barTime>barTimes[barTimes.length-1])barTimes.push(barTime);
-        }catch(_){}
-        activeSnapshot=buildMarketDataSnapshot({
-          symbol,timeframe:wsTf,provider:"Binance",
-          providerSymbol:route.providerSymbols.binance,
-          quoteBasis:route.quoteBasis,
-          closedCandles:currentBars,formingCandle:liveCandle,
-          liveTick:{symbol,price:c,receivedAtMs:liveLastTickAt},
-        });
-        $("chart-empty").style.display="none";chartHasData=true;
-        $("chart-price").textContent=c.toLocaleString("en-US",{maximumFractionDigits:6});
-        $("chart-time").textContent=(isClosed?"BINANCE CLOSED CANDLE":"BINANCE LIVE KLINE")+" · "+new Date(Number(msg.E||Date.now())).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
-        $("feed-detail").textContent="Binance Public Vision · "+route.providerSymbols.binance+" "+wsTf+" · "+(isClosed?"candle closed":"forming candle")+" · USDT spot proxy (no API key required).";
-        evaluateTrackedSetups(symbol,bar,true);
-        if(multiChart?.isActive())multiChart.applyTick({symbol,provider:"Binance",price:c,timestamp:msg.E||Date.now()});
-        updateCandleClockProvider();updateCandleClockAnchor();updateAIContextPill();drawChartOverlays();
-      };
-      ws.onerror=()=>{if(generation===liveStreamGeneration)$("feed-label").textContent="BINANCE STREAM ERROR";};
-      ws.onclose=()=>{if(generation!==liveStreamGeneration)return;liveMarketSocket=null;liveCandle=null;scheduleLiveReconnect(symbol,generation);};
-    }catch(error){
-      $("feed-label").textContent="BINANCE STREAM UNAVAILABLE";
-      $("feed-detail").textContent=String(error?.message||error);
-    }
-    return;
-  }
-  if(liveMarketSocket&&liveStreamSymbol===symbol&&[WebSocket.OPEN,WebSocket.CONNECTING].includes(liveMarketSocket.readyState))return;
-  // Refresh JWT before opening/reconnecting WS so expired tokens do not cause 401 loops.
-  let accessToken=currentSession.access_token;
-  try{
-    const {data}=await supabase.auth.getSession();
-    if(data?.session?.access_token){currentSession=data.session;accessToken=data.session.access_token;}
-  }catch(_){}
-  if(!accessToken||symbol!==selectedSymbol()||document.visibilityState==="hidden"||liveStreamBlocked)return;
-  closeLiveMarketStream(false);
-  const generation=liveStreamGeneration,socketUrl=SUPABASE_URL.replace(/^https:/,"wss:")+"/functions/v1/zentrix-live-stream?symbol="+encodeURIComponent(symbol);
-  liveStreamSymbol=symbol;liveCandle=null;liveStreamConnectedAtMs=0;
-  try{
-    const ws=new WebSocket(socketUrl,["jwt-"+accessToken]);liveMarketSocket=ws;
-    $("feed-label").textContent="CONNECTING LIVE PRICE STREAM";
-    $("feed-detail").textContent="Authenticating a private SiftingIO stream for "+symbol+". Provider credentials remain server-side.";
-    ws.onopen=()=>{if(generation!==liveStreamGeneration)return;liveReconnectAttempt=0;};
-    ws.onmessage=event=>{
-      if(generation!==liveStreamGeneration)return;
-      let message;try{message=JSON.parse(event.data);}catch(_){return;}
-      if(message.type==="stream_connected"){
-        liveStreamConnectedAtMs=Date.now();
-        $("feed-label").textContent="LIVE STREAM CONNECTED";
-        $("feed-pill").textContent="LIVE · SIFTINGIO";$("feed-pill").className="pill good";
-        $("feed-detail").textContent="SiftingIO live price stream · "+symbol+" · waiting for first tick. Current forming candle is provisional until the next full timeframe boundary.";
-        return;
-      }
-      if(message.type==="tick"){applyLiveTick(message);return;}
-      if(message.type==="stream_restarting"||message.type==="stream_disconnected"){
-        $("feed-label").textContent="RECONNECTING LIVE STREAM";
-        $("feed-detail").textContent="Refreshing the secure market-data connection. Historical candles remain visible.";
-        return;
-      }
-      if(message.type==="stream_error"){
-        liveStreamBlocked=message.permanent===true;
-        $("feed-label").textContent="LIVE STREAM UNAVAILABLE";
-        $("feed-pill").textContent="STREAM UNAVAILABLE";$("feed-pill").className="pill warn";
-        $("feed-detail").textContent=String(message.message||"Provider did not permit this live stream.")+" Historical snapshots remain available; verify your SiftingIO WebSocket plan and symbol entitlement.";
-        try{ws.close(1011,"provider stream unavailable");}catch(_){}
-      }
-    };
-    ws.onerror=()=>{if(generation===liveStreamGeneration){$("feed-label").textContent="LIVE STREAM CONNECTION ERROR";}};
-    ws.onclose=()=>{if(generation!==liveStreamGeneration)return;liveMarketSocket=null;liveCandle=null;scheduleLiveReconnect(symbol,generation);};
-  }catch(error){
-    $("feed-label").textContent="LIVE STREAM ERROR";
-    $("feed-detail").textContent=String(error?.message||error);
-    scheduleLiveReconnect(symbol,generation);
-  }
+  if(activeChartProvider!=="BiQuote"){closeLiveMarketStream(false);return;}
 }
+
 function applyLiveTick(tick){
-  if(multiChart?.isActive())multiChart.applyTick({...tick,provider:tick.provider||"SiftingIO"});
-  if(activeChartProvider==="Binance")return;
-  if(!candleSeries||liveChartContext!==selectedSymbol()+"|"+activeTf||tick.symbol!==selectedSymbol()||!Number.isFinite(Number(tick.price))||Number(tick.price)<=0)return;
+  if(multiChart?.isActive())multiChart.applyTick({...tick,provider:tick.provider||"BiQuote"});
+
+  if((!candleSeries&&!zentrixVelaPreviewActive)||liveChartContext!==selectedSymbol()+"|"+activeTf||tick.symbol!==selectedSymbol()||!Number.isFinite(Number(tick.price))||Number(tick.price)<=0)return;
   const stamp=Number(tick.timestamp),timeMs=stamp>1e12?stamp:stamp*1000;
   if(!Number.isFinite(timeMs)||timeMs<=0)return;
   const received=Date.parse(tick.received_at||"");
@@ -749,18 +619,24 @@ function applyLiveTick(tick){
     liveCandle.low=Math.min(liveCandle.low,price);
     liveCandle.close=price;
   }else return;
-  try{
-    candleSeries.update({time:liveCandle.time,open:liveCandle.open,high:liveCandle.high,low:liveCandle.low,close:liveCandle.close});
-    if(!barTimes.length||bucket>barTimes[barTimes.length-1])barTimes.push(bucket);
-  }catch(_){return;}
+  if(candleSeries){
+    try{candleSeries.update({time:liveCandle.time,open:liveCandle.open,high:liveCandle.high,low:liveCandle.low,close:liveCandle.close});}
+    catch(error){if(!zentrixVelaPreviewActive)return;console.warn("[ZENTRIX live tick] legacy series update skipped while Vela is active",error);}
+  }
+  emitZentrixVelaLiveBar("biquote",selectedSymbol(),activeTf,{...liveCandle});
+  if(!barTimes.length||bucket>barTimes[barTimes.length-1])barTimes.push(bucket);
   // Keep closed candles strictly separate from the live forming candle in activeSnapshot
   const tickRoute=resolveProviderRoute(selectedSymbol());
+  const biTickSpec=resolveBiQuoteSymbol(selectedSymbol());
+  const tickProviderKey="biquote";
+  const tickProviderSymbol=tick.provider_symbol||tickRoute?.providerSymbols?.[tickProviderKey]||(activeChartProvider==="BiQuote"?(tickRoute?.fallbackBiQuoteSymbol||biTickSpec?.symbol):null)||selectedSymbol();
+  const tickQuoteBasis=activeChartProvider==="BiQuote"?(biTickSpec?.quoteBasis||"BiQuote indicative reference"):null;
   activeSnapshot=buildMarketDataSnapshot({
     symbol:selectedSymbol(),
     timeframe:activeTf,
     provider:activeChartProvider,
-    providerSymbol:tick.provider_symbol||tickRoute?.providerSymbols?.[activeChartProvider==="BiQuote"?"biquote":"siftingio"]||selectedSymbol(),
-    quoteBasis:tickRoute?.quoteBasis||null,
+    providerSymbol:tickProviderSymbol,
+    quoteBasis:tickQuoteBasis,
     closedCandles:currentBars,
     formingCandle:{...liveCandle,partial:liveCandlePartial},
     liveTick:{symbol:tick.symbol,price,receivedAtMs:liveLastTickAt},
@@ -779,11 +655,12 @@ function applyLiveTick(tick){
 }
 function updateCandleClockProvider(){
  const el=$("candle-clock-price");if(!el)return;
+ if(zentrixVelaRequired&&zentrixVelaPreviewActive){el.textContent="";return;}
  const price=Number(candleSeries?.data?.().at(-1)?.close);
  el.textContent=Number.isFinite(price)?price.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:6}):"—";
 }
 function updateCandleClockAnchor(){
- const line=$("candle-clock-line");if(!line||!chart||!candleSeries||!barTimes.length){if(line)line.style.display="none";return;}
+ const line=$("candle-clock-line");if(zentrixVelaRequired&&zentrixVelaPreviewActive){if(line)line.style.display="none";return;}if(!line||!chart||!candleSeries||!barTimes.length){if(line)line.style.display="none";return;}
  const last=candleSeries.data().at(-1),price=Number(last?.close);
  const y=Number.isFinite(price)?candleSeries.priceToCoordinate(price):null;
  const plotWidth=chart.timeScale().width();
@@ -793,6 +670,7 @@ function updateCandleClockAnchor(){
 }
 function updateCandleCountdown(){
  const el=$("candle-countdown");if(!el)return;
+ if(zentrixVelaRequired&&zentrixVelaPreviewActive){el.textContent="";return;}
  const step=tfSeconds[activeTf]||60,now=(Date.now()+liveServerOffsetMs)/1000;
  const last=Number(barTimes.at(-1));
  if(!Number.isFinite(last)){el.textContent="--:--";return;}
@@ -809,7 +687,28 @@ function updateCandleCountdown(){
 }
 setInterval(updateCandleCountdown,1000);
 
-function showWorkspace(session){currentSession=session;$("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");initChatHistory().then(async()=>{const result=await toggleZentrixVelaPreview(true);if(!result?.ok&&!zentrixVelaPreviewActive){const status=$("vela-preview-status");if(status){status.hidden=false;status.textContent="VELA UNAVAILABLE · "+(result?.reason||"Chart startup failed. Legacy chart is intentionally not shown.");}throw new Error(result?.reason||"Vela did not become active.");}if(zentrixVelaPreviewActive){updateAIContextPill();return result;}throw new Error("Vela did not become active; refusing to present the legacy chart as Vela.");}).catch(error=>{console.error("[ZENTRIX workspace startup]",error);const status=$("vela-preview-status");if(status){status.hidden=false;status.textContent="VELA STARTUP BLOCKED · "+(error?.message||String(error));}});}
+function showWorkspace(session){
+  currentSession=session;
+  $("auth-view").classList.add("hidden");$("workspace").classList.remove("hidden");$("signout").classList.remove("hidden");setPill("AUTHENTICATED","good");
+  const velaStartup=toggleZentrixVelaPreview(true);
+  initChatHistory().catch(error=>{
+    console.warn("[ZENTRIX chat history]",error);
+    addMessage("assistant","CHAT HISTORY","Saved chat history could not be restored. The chart startup will continue independently.");
+  }).then(async()=>{
+    const result=await velaStartup;
+    if(!result?.ok&&!zentrixVelaPreviewActive){
+      const status=$("vela-preview-status");
+      if(status){status.hidden=false;status.textContent="VELA UNAVAILABLE · "+(result?.reason||"Chart startup failed. Legacy chart is intentionally not shown.");}
+      throw new Error(result?.reason||"Vela did not become active.");
+    }
+    if(zentrixVelaPreviewActive){updateAIContextPill();return result;}
+    throw new Error("Vela did not become active; refusing to present the legacy chart as Vela.");
+  }).catch(error=>{
+    console.error("[ZENTRIX workspace startup]",error);
+    const status=$("vela-preview-status");
+    if(status){status.hidden=false;status.textContent="VELA STARTUP BLOCKED · "+(error?.message||String(error));}
+  });
+}
 
 
 $("auth-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;busy=true;$("auth-submit").disabled=true;try{const email=$("email").value.trim(),password=$("password").value;const r=await supabase.auth.signInWithPassword({email,password});if(r.error)throw r.error;showWorkspace(r.data.session);}catch(err){authMessage(err.message||"Authentication failed.",true);}finally{busy=false;$("auth-submit").disabled=false;$("auth-submit").textContent="Sign in";}});
@@ -823,7 +722,7 @@ const ZENTRIX_SYMBOL_CATALOG=[
  {symbol:"EURUSD",name:"Euro / US Dollar",category:"forex",icon:"🇪🇺",provider:"ZENTRIX"},
  {symbol:"GBPUSD",name:"British Pound / US Dollar",category:"forex",icon:"🇬🇧",provider:"ZENTRIX"},
  {symbol:"USDJPY",name:"US Dollar / Japanese Yen",category:"forex",icon:"🇯🇵",provider:"NOT MAPPED",disabled:true},
- {symbol:"BTCUSD",name:"Bitcoin / TetherUS · Binance",category:"crypto",icon:"₿",provider:"ZENTRIX"},
+ {symbol:"BTCUSD",name:"Bitcoin / USD",category:"crypto",icon:"₿",provider:"ZENTRIX"},
  {symbol:"ETHUSD",name:"Ethereum / USD",category:"crypto",icon:"◆",provider:"ZENTRIX"},
  {symbol:"SOLUSD",name:"Solana / USD",category:"crypto",icon:"◎",provider:"NOT MAPPED",disabled:true},
  {symbol:"XRPUSD",name:"XRP / USD",category:"crypto",icon:"✕",provider:"NOT MAPPED",disabled:true},
@@ -1276,7 +1175,7 @@ function initChart(){
   window.addEventListener("resize",()=>{if(chart&&host.clientWidth>0){chart.applyOptions({width:host.clientWidth,height:host.clientHeight});drawChartOverlays();}});
 }
 function applyRealtimeCandle(row){
-  if(!row||!candleSeries||row.instrument_symbol!==selectedSymbol()||row.timeframe!==activeTf)return;
+  if(zentrixVelaRequired||!row||!candleSeries||row.instrument_symbol!==selectedSymbol()||row.timeframe!==activeTf)return;
   const time=candleOpenTime(row,row.timeframe);
   const values=[row.open_price,row.high_price,row.low_price,row.close_price].map(Number);
   if(!Number.isFinite(time)||values.some(v=>!Number.isFinite(v))||row.quality_status!=="valid"||row.is_delayed||row.raw_metadata?.closed_candle!==true)return;
@@ -1321,289 +1220,47 @@ function runLocalAnalysisForActiveChart(announce=false){
 }
 async function loadChart(){
   if(!currentSession)return;
-  if(zentrixVelaPreviewActive){const result=await syncZentrixVelaMarket();if(!result?.ok)throw new Error(result?.reason||"Vela chart refresh failed.");return;}
-  const reqGen=++chartLoadGeneration;
-  const chartSwitchStartedAt=performance.now();
-  const symbol=selectedSymbol(),tf=activeTf;
-  updateChartInstrumentName(symbol);
-  const route=resolveProviderRoute(symbol);
-  if(symbol==="NASDAQ"&&!route?.biQuoteSymbol){
-    activeChartProvider="BiQuote";closeLiveMarketStream(false);candleSeries?.setData([]);barTimes=[];currentBars=[];liveCandle=null;activeSnapshot=null;chartHasData=false;liveChartContext=null;
-    $("chart-price").textContent="—";$("chart-time").textContent="NASDAQ COMPOSITE · NOT MAPPED";$("chart-meta").textContent=tfLabels[tf]+" · BiQuote symbol not verified";$("chart-empty").style.display="block";
-    $("feed-pill").textContent="BIQUOTE · UNSUPPORTED";$("feed-pill").className="pill warn";$("feed-label").textContent="NASDAQ COMPOSITE NOT MAPPED";$("feed-detail").textContent="No verified BiQuote Nasdaq Composite symbol. USTEC is Nasdaq-100, not Nasdaq Composite. SiftingIO legacy data is not substituted.";
-    setChartMessage("No verified BiQuote symbol for Nasdaq Composite.<br><small>Other supported instruments remain on BiQuote. No index proxy will be silently substituted.</small>");return;
+  if(!zentrixVelaRequired)throw new Error("Legacy chart provider mode is disabled.");
+  if(zentrixVelaPreviewActive){
+    const result=await syncZentrixVelaMarket();
+    if(!result?.ok)throw new Error(result?.reason||"Vela chart refresh failed.");
+    return result;
   }
-  // Do not open the legacy SiftingIO socket before provider selection. The selected chart route starts its own stream after candles are resolved.
-  const logChartSwitchStage=(stage,detail={})=>{const elapsed=Math.round(performance.now()-chartSwitchStartedAt);console.debug("[ZENTRIX chart-switch]",{symbol,timeframe:tf,stage,elapsedMs:elapsed,...detail});if(stage==="rendered")$("chart-meta").dataset.switchRenderMs=String(elapsed);};
-  liveChartContext=null;
-  if(!chart)initChart();
-  if(!candleSeries){setChartMessage("Chart engine unavailable.<br><small>Reload the page after checking your internet connection.</small>");return;}
-  const hadCachedSnapshot=route?.primaryProvider==="BiQuote"&&route?.biQuoteSymbol ? (chartSnapshotCache.get(symbol+"|"+tf)?.provider==="BiQuote" ? renderCachedChartSnapshot(symbol,tf,route) : false) : renderCachedChartSnapshot(symbol,tf,route);
-  if(hadCachedSnapshot)logChartSwitchStage("cache-rendered",{cacheHit:true,provider:route?.primaryProvider});
-  // BiQuote is never the primary feed. Only a future explicit fallback path may use it.
-  if(route?.primaryProvider==="BiQuote"&&route?.biQuoteSymbol){
-    activeChartProvider="BiQuote";
-    $("chart-meta").textContent=tfLabels[tf]+" · BiQuote (checking candles…)";
-    let biRes=null,biErr=null;
-    try{biRes=await fetchBiQuoteCandles(symbol,tf,350);}catch(err){biErr=err?.message||"network error";}
-    if(reqGen!==chartLoadGeneration||symbol!==selectedSymbol()||tf!==activeTf)return;
-    if(biRes?.ok){
-      activeSnapshot=buildMarketDataSnapshot({symbol,timeframe:tf,provider:"BiQuote",providerSymbol:biRes.providerSymbol,quoteBasis:biRes.quoteBasis,closedCandles:biRes.closedCandles,formingCandle:biRes.formingCandle,rejectedCount:biRes.rejected||0});
-      rememberChartSnapshot(symbol,tf,"BiQuote",activeSnapshot);
-      const biSeries=activeSnapshot.chartCandles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
-      candleSeries.setData(biSeries);barTimes=biSeries.map(b=>b.time);currentBars=activeSnapshot.closedCandles;liveCandle=activeSnapshot.formingCandle;
-      mtfBarsCache[symbol+":"+tf]=currentBars.slice(-180);runLocalAnalysisForActiveChart(false);
-      if(!chartHasData||$("chart-symbol").dataset.loadedSymbol!==symbol||$("chart-symbol").dataset.loadedTf!==tf)chart.timeScale().fitContent();
-      chartHasData=true;liveChartContext=symbol+"|"+tf;$("chart-symbol").dataset.loadedSymbol=symbol;$("chart-symbol").dataset.loadedTf=tf;
-      $("chart-symbol").textContent=symbol+" · "+biRes.providerSymbol;
-      $("chart-price").textContent=Number(activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
-      $("chart-time").textContent="BIQUOTE "+(activeSnapshot.formingCandle?"FORMING CANDLE":"CLOSED CANDLE")+" · "+new Date((activeSnapshot.latestCandleTime+(tfSeconds[tf]||60))*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
-      $("chart-empty").style.display="none";$("chart-meta").textContent=tfLabels[tf]+" · BiQuote · "+activeSnapshot.barCount+" closed candles · "+activeSnapshot.sourceStatus.toUpperCase();
-      $("feed-pill").textContent="BIQUOTE · REST";$("feed-pill").className="pill warn";
-      $("feed-label").textContent="BIQUOTE REST · LIVE STREAM CONNECTING";
-      $("feed-detail").textContent=biRes.quoteBasis+". Historical OHLC loaded from BiQuote; live SignalR ticks are a separate verification step. FX/CFD volume is not exchange volume.";
-      updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();evaluateTrackedSetups(symbol,activeSnapshot.lastClosedCandle,activeSnapshot.isFresh);
-      updateAIContextPill();connectLiveMarketStream();logChartSwitchStage("rendered",{cacheHit:hadCachedSnapshot,provider:"BiQuote",bars:activeSnapshot.barCount});
-      return;
-    }
-    const reason=biErr||biRes?.error||"BiQuote returned no valid candles";
-    console.warn("[ZENTRIX BiQuote] Candle request failed; refusing silent SiftingIO substitution.",reason);
-    activeChartProvider="BiQuote";
-    candleSeries.setData([]);barTimes=[];currentBars=[];liveCandle=null;activeSnapshot=null;chartHasData=false;liveChartContext=null;
-    $("chart-price").textContent="—";$("chart-time").textContent="BIQUOTE DATA UNAVAILABLE";
-    $("chart-meta").textContent=tfLabels[tf]+" · BiQuote unavailable";
-    $("feed-pill").textContent="BIQUOTE · ERROR";$("feed-pill").className="pill bad";
-    $("feed-label").textContent="BIQUOTE CANDLES UNAVAILABLE";
-    $("feed-detail").textContent="BiQuote could not provide validated "+route.biQuoteSymbol+" candles for "+tf+": "+String(reason).slice(0,240)+". SiftingIO has not been substituted. Check this instrument/timeframe or run the BiQuote portfolio audit.";
-    setChartMessage("BiQuote candles unavailable for "+esc(symbol)+" "+esc(tf)+".<br><small>"+esc(reason)+"</small>");
-    return;
-  }
-  if(route?.browserDirectRest&&route.primaryProvider==="Binance"){
-    activeChartProvider="Binance";
-    connectLiveMarketStream();
-    $("chart-symbol").textContent=symbol+" · "+route.providerSymbols.binance;
-    $("chart-meta").textContent=tfLabels[tf]+" · Binance Public Spot (loading…)";
-    if(!chartHasData)setChartMessage("Loading "+esc(route.providerSymbols.binance)+" "+esc(tf)+" from Binance Public Vision…");
-    let binRes=null,binErr=null;
-    try{
-      binRes=await fetchBinanceCandles(symbol,tf,350);
-    }catch(err){
-      binErr=err?.message||"network error";
-    }
-    if(reqGen!==chartLoadGeneration||symbol!==selectedSymbol()||tf!==activeTf)return;
-    if(!binRes?.ok){
-      const reason=binErr||binRes?.error||"no valid candles returned";
-      if(hadCachedSnapshot&&activeChartProvider==="Binance"){$("chart-meta").textContent=tfLabels[tf]+" · Binance · cached candles retained; refresh unavailable";$("feed-pill").textContent="BINANCE · CACHED";$("feed-pill").className="pill warn";$("feed-label").textContent="BINANCE UNAVAILABLE · CACHED HISTORY";$("feed-detail").textContent="The latest Binance request failed ("+reason+"). Previously validated Binance candles remain visible with their original timestamps; no live price is claimed.";return;}
-      // Explicit SiftingIO aggregated USD fallback only after Binance fails.
-      if(route?.fallbackProvider==="SiftingIO"){
-        try{
-          const {data:fallbackData,error:fallbackError}=await supabase.functions.invoke("zentrix-price-sync",{body:{symbol,timeframe:tf,force_provider:"SiftingIO"}});
-          if(!fallbackError&&fallbackData?.ok===true){
-            const {data:fallbackRows,error:fallbackRowsError}=await supabase.from("market_data")
-              .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
-              .eq("instrument_symbol",symbol).eq("timeframe",tf)
-              .filter("raw_metadata->>provider_name","eq","SiftingIO")
-              .order("observed_at",{ascending:false}).limit(1000);
-            if(!fallbackRowsError&&fallbackRows?.length){
-              const validated=validateClosedCandles(fallbackRows,tf);
-              if(validated.bars.length){
-                activeChartProvider="SiftingIO";
-                activeSnapshot=buildMarketDataSnapshot({symbol,timeframe:tf,provider:"SiftingIO",providerSymbol:route.providerSymbols.siftingio,quoteBasis:"aggregated USD crypto reference (SiftingIO fallback)",closedCandles:validated.bars,rejectedCount:validated.rejected.length,duplicatesRemoved:validated.duplicatesRemoved});
-                rememberChartSnapshot(symbol,tf,"SiftingIO",activeSnapshot);
-                if(!activeSnapshot.isFresh)throw new Error("SiftingIO crypto fallback candles are stale; refusing to present them as current market data.");
-                const fallbackSeries=activeSnapshot.chartCandles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
-                candleSeries.setData(fallbackSeries);barTimes=fallbackSeries.map(b=>b.time);currentBars=activeSnapshot.closedCandles;
-                liveCandle=null;mtfBarsCache[symbol+":"+tf]=currentBars.slice(-180);runLocalAnalysisForActiveChart(false);
-                chartHasData=true;liveChartContext=symbol+"|"+tf;chart.timeScale().fitContent();
-                $("chart-symbol").textContent=symbol+" · "+route.providerSymbols.siftingio;
-                $("chart-price").textContent=Number(activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
-                $("chart-time").textContent="SIFTINGIO AGGREGATED FALLBACK · "+new Date((activeSnapshot.latestCandleTime+(tfSeconds[tf]||60))*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
-                $("chart-meta").textContent=tfLabels[tf]+" · SiftingIO aggregated USD fallback · "+activeSnapshot.barCount+" closed candles";
-                $("feed-pill").textContent="SIFTINGIO · CRYPTO FALLBACK";$("feed-pill").className="pill warn";
-                $("feed-label").textContent="BINANCE UNAVAILABLE · SIFTINGIO FALLBACK";
-                $("feed-detail").textContent="Binance could not provide this market. Showing explicitly labelled SiftingIO aggregated USD reference data; this is not Binance venue pricing.";
-                $("chart-empty").style.display="none";updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();updateAIContextPill();connectLiveMarketStream();
-                return;
-              }
-            }
-          }
-        }catch(fallbackError){console.warn("SiftingIO crypto fallback unavailable",fallbackError);}
-      }
-      candleSeries.setData([]);barTimes=[];currentBars=[];liveCandle=null;activeSnapshot=null;localMtfAnalysis=null;updateMtfMatrixUI(null);
-      const line=$("candle-clock-line");if(line)line.style.display="none";if($("candle-clock-price"))$("candle-clock-price").textContent="—";
-      chartHasData=false;liveChartContext=symbol+"|"+tf;$("chart-price").textContent="—";$("chart-time").textContent="BINANCE UNAVAILABLE";
-      $("chart-meta").textContent=tfLabels[tf]+" · Binance Public Spot · Unavailable";
-      $("feed-pill").textContent="BINANCE · ERROR";$("feed-pill").className="pill bad";
-      $("feed-label").textContent="BINANCE PUBLIC VISION UNAVAILABLE";
-      $("feed-detail").textContent="Failed to load "+route.providerSymbols.binance+" "+tf+" from Binance Public Vision ("+reason+"). ZENTRIX will NOT silently substitute SiftingIO crypto spot because quote basis and candle history differ.";
-      setChartMessage("Binance "+esc(route.providerSymbols.binance)+" "+esc(tf)+" could not be loaded ("+esc(reason)+").<br><small>Refusing to silently substitute SiftingIO crypto spot. Click Refresh to retry.</small>");
-      drawChartOverlays();updateAIContextPill();
-      return;
-    }
-    activeSnapshot=buildMarketDataSnapshot({
-      symbol,timeframe:tf,provider:"Binance",
-      providerSymbol:binRes.providerSymbol,
-      quoteBasis:binRes.quoteBasis,
-      closedCandles:binRes.closedCandles,
-      formingCandle:binRes.formingCandle,
-      liveTick:null,
-      rejectedCount:binRes.rejected,
-    });
-    rememberChartSnapshot(symbol,tf,"Binance",activeSnapshot);
-    const series=activeSnapshot.chartCandles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
-    candleSeries.setData(series);
-    barTimes=series.map(b=>b.time);
-    currentBars=activeSnapshot.closedCandles;
-    liveCandle=activeSnapshot.formingCandle;
-    mtfBarsCache[symbol+":"+tf]=currentBars.slice(-180);
-    runLocalAnalysisForActiveChart(false);
-    if(!chartHasData||$("chart-symbol").dataset.loadedSymbol!==symbol||$("chart-symbol").dataset.loadedTf!==tf)chart.timeScale().fitContent();
-    chartHasData=true;liveChartContext=symbol+"|"+tf;$("chart-symbol").dataset.loadedSymbol=symbol;$("chart-symbol").dataset.loadedTf=tf;
-    $("chart-symbol").textContent=symbol+" · "+binRes.providerSymbol;
-    $("chart-price").textContent=Number(activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
-    $("chart-time").textContent="BINANCE "+(activeSnapshot.formingCandle?"FORMING CANDLE (REST)":"CLOSED CANDLE")+" · "+new Date((activeSnapshot.latestCandleTime+(tfSeconds[tf]||60))*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
-    $("chart-empty").style.display="none";
-    $("chart-meta").textContent=tfLabels[tf]+" · Binance Public Spot · "+activeSnapshot.barCount+" closed candles · USDT proxy";
-    $("feed-pill").textContent="BINANCE · PUBLIC SPOT";$("feed-pill").className="pill good";
-    $("feed-label").textContent="BINANCE PUBLIC VISION · NO KEY";
-    $("feed-detail").textContent=route.note+" Historical candles, AI analysis, drawings, and live kline WebSocket all use Binance Public Vision (zero SiftingIO credits used).";
-    updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();
-    evaluateTrackedSetups(symbol,activeSnapshot.lastClosedCandle,activeSnapshot.isFresh);
-    updateAIContextPill();
-    connectLiveMarketStream();
-    logChartSwitchStage("rendered",{cacheHit:hadCachedSnapshot,provider:"Binance",bars:activeSnapshot.barCount});
-    return;
-  }
-  if(symbol==="NASDAQ"){
-    activeChartProvider="BiQuote";candleSeries.setData([]);barTimes=[];currentBars=[];liveCandle=null;activeSnapshot=null;chartHasData=false;liveChartContext=null;
-    $("chart-symbol").textContent="NASDAQ · Nasdaq Composite";$("chart-meta").textContent=tfLabels[tf]+" · no verified BiQuote symbol mapping";
-    $("chart-price").textContent="—";$("chart-time").textContent="UNSUPPORTED PROVIDER SYMBOL";
-    $("feed-pill").textContent="BIQUOTE · UNSUPPORTED";$("feed-pill").className="pill warn";
-    $("feed-label").textContent="NASDAQ COMPOSITE MAPPING NOT VERIFIED";
-    $("feed-detail").textContent="BiQuote has no verified Nasdaq Composite mapping in this integration. USTEC is Nasdaq-100, not Nasdaq Composite; ZENTRIX will not substitute SiftingIO or relabel another instrument as NASDAQ.";
-    setChartMessage("No verified BiQuote symbol for Nasdaq Composite.<br><small>US100 is mapped separately to USTEC (Nasdaq-100 CFD), which is a different index.</small>");return;
-  }
-  $("chart-symbol").textContent=symbol;$("chart-meta").textContent=tfLabels[tf]+" · "+"SiftingIO history + live ticks";
-  if(!chartHasData)setChartMessage("Loading stored candles…");
-  const {data,error}=await supabase.from("market_data")
-    .select("observed_at,open_price,high_price,low_price,close_price,last_price,quality_status,is_delayed,received_at,raw_metadata")
-    .eq("instrument_symbol",symbol).eq("timeframe",tf)
-    .order("observed_at",{ascending:false}).limit(1000);
-  // Ignore stale async response if user switched symbol or timeframe mid-flight
-  if(reqGen!==chartLoadGeneration||symbol!==selectedSymbol()||tf!==activeTf)return;
-  if(error){setChartMessage("Unable to read market candles.<br><small>"+esc(error.message)+"</small>");restoreLiveStreamStatus();return;}
-  const storedRows=data||[];
-  // SiftingIO is authoritative for FX and metals. Ignore legacy OANDA rows
-  // so a cached historical provider cannot silently override the selected feed.
-  activeChartProvider="SiftingIO";
-  const providerRows=storedRows.filter(r=>r.raw_metadata?.provider_name==="SiftingIO");
-  $("chart-symbol").textContent=symbol;
-  updateCandleClockProvider();
-  const {bars:validBars,rejected,duplicatesRemoved}=validateClosedCandles(providerRows,tf);
-  if(!validBars.length&&hadCachedSnapshot){$("chart-meta").textContent=tfLabels[tf]+" · "+activeChartProvider+" · cached candles retained; no newer stored candles";$("feed-label").textContent="CACHED DATA · PROVIDER REFRESH PENDING";$("feed-detail").textContent="No newer stored candles were returned. The previously validated chart remains visible with its original timestamps; it is not being described as live.";restoreLiveStreamStatus();return;}
-  activeSnapshot=buildMarketDataSnapshot({
-    symbol,
-    timeframe:tf,
-    provider:activeChartProvider,
-    providerSymbol:route?.providerSymbols?.siftingio||symbol,
-    quoteBasis:route?.quoteBasis||null,
-    closedCandles:validBars,
-    formingCandle:liveStreamSymbol===symbol?liveCandle:null,
-    liveTick:liveStreamSymbol===symbol&&liveLastTickAt?{symbol,price:liveCandle?.close,receivedAtMs:liveLastTickAt}:null,
-    rejectedCount:rejected.length,
-    duplicatesRemoved,
-  });
-  rememberChartSnapshot(symbol,tf,"SiftingIO",activeSnapshot);
-  if(!activeSnapshot.barCount){
-    candleSeries.setData([]);barTimes=[];currentBars=[];localMtfAnalysis=null;updateMtfMatrixUI(null);
-    const line=$("candle-clock-line");if(line)line.style.display="none";$("candle-clock-price").textContent="—";
-    drawChartOverlays();chartHasData=false;liveChartContext=symbol+"|"+tf;$("chart-price").textContent="—";$("chart-time").textContent="LAST CANDLE: —";
-    setChartMessage("No "+esc(activeChartProvider)+" candles are stored for "+esc(symbol)+" on "+esc(tf)+".<br><small>Tap Refresh to request this exact market and timeframe from the selected provider.</small>");
-    $("feed-label").textContent="WAITING FOR DATA";restoreLiveStreamStatus();updateAIContextPill();return;
-  }
-  const series=activeSnapshot.chartCandles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
-  candleSeries.setData(series);
-  barTimes=series.map(b=>b.time);
-  currentBars=activeSnapshot.closedCandles;
-  mtfBarsCache[symbol+":"+tf]=currentBars.slice(-180);
-  runLocalAnalysisForActiveChart(false);
-  updateCandleClockProvider();updateCandleClockAnchor();drawChartOverlays();
-  if(!chartHasData||$("chart-symbol").dataset.loadedSymbol!==symbol||$("chart-symbol").dataset.loadedTf!==tf)chart.timeScale().fitContent();
-  chartHasData=true;liveChartContext=symbol+"|"+tf;$("chart-symbol").dataset.loadedSymbol=symbol;$("chart-symbol").dataset.loadedTf=tf;drawChartOverlays();
-  const last=activeSnapshot.lastClosedCandle;
-  const freshness=activeSnapshot.sourceStatus.toUpperCase();
-  const ageSec=activeSnapshot.candleAgeSeconds??0;
-  $("chart-price").textContent=Number(activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
-  $("chart-time").textContent="CANDLE: "+new Date((last.time+(tfSeconds[tf]||60))*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
-  $("chart-empty").style.display="none";
-  $("chart-meta").textContent=tfLabels[tf]+" · "+activeChartProvider+" · "+activeSnapshot.barCount+" closed candles · "+freshness+(rejected.length?` (${rejected.length} invalid skipped)`:"");
-  $("feed-label").textContent=priceSourceTrusted?"DATA LINK CONNECTED · PERSONAL USE":"DATA LINK · REFERENCE ONLY";
-  $("feed-detail").textContent=activeChartProvider+" · "+freshness.toLowerCase()+" candle ("+ageSec+"s old). Validated "+activeSnapshot.barCount+" closed candles"+(duplicatesRemoved?`, ${duplicatesRemoved} duplicates removed`:"")+(rejected.length?`, ${rejected.length} rejected`:"")+". Historical REST candles; live tick stream is separate.";
-  evaluateTrackedSetups(symbol,last,activeSnapshot.isFresh);
-  updateAIContextPill();
-  restoreLiveStreamStatus();
-  logChartSwitchStage("rendered",{cacheHit:hadCachedSnapshot,provider:"SiftingIO",bars:activeSnapshot.barCount});
-  prewarmAdjacentChartSnapshots(symbol,tf);
+  const started=await toggleZentrixVelaPreview(true);
+  if(!started?.ok)throw new Error(started?.reason||"Vela chart startup failed; no legacy provider fallback is enabled.");
+  return started;
 }
 async function syncMarket(symbol,reason="manual",timeframe=null){
-  if(!currentSession)return;
-  const route=resolveProviderRoute(symbol);
-  if(route?.primaryProvider==="BiQuote"&&route?.biQuoteSymbol){
-    activeChartProvider="BiQuote";
-    if(reason!=="analysis"){await loadChart();connectLiveMarketStream();}
-    return {ok:true,provider:"BiQuote",providerSymbol:route.biQuoteSymbol,direct:true};
-  }
-  if(symbol==="NASDAQ"){if(reason!=="analysis")await loadChart();return {ok:false,provider:"BiQuote",error:"No verified Nasdaq Composite mapping."};}
-  if(route?.browserDirectRest&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO"){
-    // Never call SiftingIO zentrix-price-sync for Binance-routed crypto.
-    if(reason!=="analysis"){
-      await loadChart();
-      connectLiveMarketStream();
-      if(reason==="manual")addMessage("assistant","MARKET DATA","Refreshed "+symbol+" ("+route.providerSymbols.binance+") directly from Binance Public Vision ("+route.quoteBasis+"). Zero SiftingIO credits used.");
-    }
-    return {ok:true,provider:"Binance",providerSymbol:route.providerSymbols.binance,direct:true};
+  if(!currentSession)return null;
+  if(!zentrixVelaRequired)return null;
+  if(symbol!==selectedSymbol())return null;
+  const requestedTimeframe=Array.isArray(timeframe)?timeframe[0]||activeTf:timeframe||activeTf;
+  if(requestedTimeframe!==activeTf){
+    return {ok:false,error:"The requested timeframe does not match the active Vela selection."};
   }
   if(syncInFlight){
-    const activeRequest=syncInFlight;
-    const completed=await activeRequest;
+    const pending=syncInFlight;
+    const completed=await pending;
+    if(completed?.ok&&completed.symbol===symbol&&completed.timeframe===requestedTimeframe)return completed;
     if(!completed?.ok)return null;
-    const wanted=Array.isArray(timeframe)?timeframe:timeframe?[timeframe]:["1m","5m","1h"];
-    const done=Array.isArray(completed.timeframes)?completed.timeframes:completed.timeframe?[completed.timeframe]:[];
-    if(completed.symbol===symbol&&wanted.every(tf=>done.includes(tf)))return completed;
-    return syncMarket(symbol,reason,timeframe);
   }
-  const now=Date.now();
-  if(now<syncBlockedUntil){
-    $("feed-label").textContent="SYNC PAUSED";
-    $("feed-detail").textContent="SiftingIO returned a provider error recently. Zentrix is pausing refresh attempts for 3 minutes; existing candles remain available with their original timestamps.";
-    return null;
-  }
-  if(reason==="auto"&&now-lastSyncAttemptAt<60000){
-    $("feed-label").textContent="USING STORED CANDLES";
-    return {ok:true,cached:true};
-  }
-  lastSyncAttemptAt=now;
-  const btn=$("chart-refresh"),old=btn.textContent;btn.disabled=true;btn.textContent="Syncing…";
-  $("feed-label").textContent="UPDATING MARKET DATA";
+  const button=$("chart-refresh"),oldText=button?.textContent;
+  if(button){button.disabled=true;button.textContent="Refreshing Vela…";}
   syncInFlight=(async()=>{
     try{
-      const requestBody=Array.isArray(timeframe)?{symbol,timeframes:timeframe}:timeframe?{symbol,timeframe}:{symbol};
-      if(route?.assetClass==="crypto"&&activeChartProvider==="SiftingIO")requestBody.force_provider="SiftingIO";
-      const {data,error}=await supabase.functions.invoke("zentrix-price-sync",{body:requestBody});
-      if(error)throw new Error(error.message||"Market-data request failed");
-      if(!data||data.error||data.ok!==true)throw new Error(data?.detail||data?.error||data?.note||"SiftingIO did not confirm a successful sync");
-      lastSyncAt=Date.now();syncBlockedUntil=0;
-      if(reason!=="analysis"){await loadChart();await loadFeedStatus();}
-      if(reason==="manual")addMessage("assistant","MARKET DATA","Latest available "+symbol+" candles refreshed from "+(data.provider||"the configured provider")+". "+(data.note||""));
-      return data;
-    }catch(err){
-      const message=err.message||"Unknown error";
-      syncBlockedUntil=Date.now()+180000;
-      $("feed-label").textContent="SIFTINGIO SYNC PAUSED";
-      $("feed-detail").textContent="SiftingIO could not refresh this market. Refresh attempts are paused for 3 minutes to protect provider limits: "+message+". Existing candles remain unchanged.";
-      if(reason==="manual")addMessage("assistant","SIFTINGIO DATA FEED","SiftingIO could not refresh this market. Zentrix has paused further requests for 3 minutes to protect provider limits. Existing candles are unchanged.");
-      await loadChart();return null;
-    }finally{btn.disabled=false;btn.textContent=old;syncInFlight=null;}
+      const result=await syncZentrixVelaMarket();
+      if(!result?.ok)throw new Error(result?.reason||"Vela did not confirm a validated BiQuote market refresh.");
+      lastSyncAt=Date.now();
+      const completed={ok:true,symbol,timeframe:result.timeframe,provider:"BiQuote",timeframes:[result.timeframe],vela:true};
+      if(reason==="manual")addMessage("assistant","MARKET DATA","Refreshed "+symbol+" "+result.timeframe+" through Vela using BiQuote. No alternate market-data provider was used.");
+      return completed;
+    }catch(error){
+      if(reason==="manual")addMessage("assistant","MARKET DATA","BiQuote refresh failed without replacing the current chart data: "+(error?.message||String(error)));
+      return null;
+    }finally{
+      if(button){button.disabled=false;button.textContent=oldText||"Refresh";}
+      syncInFlight=null;
+    }
   })();
   return syncInFlight;
 }
@@ -1622,158 +1279,70 @@ async function loadLatestAnalysis(symbol=selectedSymbol()){
   drawChartOverlays();
 }
 function restoreLiveStreamStatus(){
- if(!liveMarketSocket||liveMarketSocket.readyState!==WebSocket.OPEN||!liveStreamConnectedAtMs)return false;
- const route=resolveProviderRoute(selectedSymbol());
- const isBinance=activeChartProvider==="Binance"||(route?.browserDirectWs&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO");
- const age=liveLastTickAt?Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000)):null;
- if(isBinance){
-  const binSym=route?.providerSymbols?.binance||selectedSymbol();
-  if(age===null||age<=30){
-   $("feed-label").textContent="LIVE · BINANCE PUBLIC SPOT";
-   $("feed-pill").textContent="LIVE · BINANCE";$("feed-pill").className="pill good";
-   $("feed-detail").textContent="Binance Public Vision stream · "+binSym+" "+activeTf+(age!==null?" · last update "+age+"s ago":" · connected")+". USDT spot proxy (no API key required).";
+  if(activeChartProvider!=="BiQuote"||!liveMarketSocket||liveMarketSocket.readyState!==WebSocket.OPEN||!liveStreamConnectedAtMs)return false;
+  const age=liveLastTickAt?Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000)):null;
+  if(age===null){
+   $("feed-label").textContent="BIQUOTE SIGNALR · WAITING FOR FIRST TICK";
+   $("feed-pill").textContent="BIQUOTE · WAIT";$("feed-pill").className="pill warn";
+   $("feed-detail").textContent="BiQuote SignalR is connected and its subscription is confirmed, but no matching market tick has arrived. Historical BiQuote candles remain the reference.";
+  }else if(age<=30){
+   $("feed-label").textContent="LIVE · BIQUOTE SIGNALR";
+   $("feed-pill").textContent="LIVE · BIQUOTE";$("feed-pill").className="pill good";
+   $("feed-detail").textContent="BiQuote live tick received for "+selectedSymbol()+" · "+age+"s ago. Indicative reference pricing, not broker execution pricing.";
   }else{
-   $("feed-label").textContent="BINANCE STREAM · NO RECENT KLINE";
-   $("feed-pill").textContent="BINANCE · IDLE";$("feed-pill").className="pill warn";
-   $("feed-detail").textContent="The Binance WebSocket remains open, but no kline update arrived for "+age+"s. REST candles remain displayed.";
+   $("feed-label").textContent="BIQUOTE SIGNALR · NO RECENT TICK";
+   $("feed-pill").textContent="BIQUOTE · IDLE";$("feed-pill").className="pill warn";
+   $("feed-detail").textContent="BiQuote SignalR remains connected, but no matching tick arrived for "+age+"s. The chart is not being described as currently ticking.";
   }
   return true;
- }
- if(age===null){
-  $("feed-label").textContent="SIFTINGIO STREAM · WAITING FOR FIRST TICK";
-  $("feed-pill").textContent="SIFTINGIO · WAIT";$("feed-pill").className="pill good";
-  $("feed-detail").textContent="The secure SiftingIO stream is connected for "+selectedSymbol()+", but no tick has arrived yet. Historical candles remain the reference until the first tick.";
- }else if(age<=30){
-  $("feed-label").textContent="LIVE · SIFTINGIO";
-  $("feed-pill").textContent="LIVE · SIFTINGIO";$("feed-pill").className="pill good";
-  $("feed-detail").textContent="SiftingIO live stream · "+selectedSymbol()+" · last tick "+age+"s ago. Live bid/ask and ticks are reference data, not broker execution prices.";
- }else{
-  $("feed-label").textContent="SIFTINGIO STREAM · NO RECENT TICK";
-  $("feed-pill").textContent="SIFTINGIO · IDLE";$("feed-pill").className="pill warn";
-  $("feed-detail").textContent="The SiftingIO WebSocket remains connected, but its last tick was "+age+"s ago. The chart is not being described as currently ticking; REST snapshots remain the fallback.";
- }
- return true;
 }
 async function loadFeedStatus(){
-  const route=resolveProviderRoute(selectedSymbol());
-  if(route?.primaryProvider==="BiQuote"&&route?.biQuoteSymbol){
-    activeChartProvider="BiQuote";
-    const snap=activeSnapshot?.symbol===selectedSymbol()&&activeSnapshot?.timeframe===activeTf?activeSnapshot:null;
-    const liveAge=liveLastTickAt?Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000)):null;
-    if(liveAge!==null&&liveAge<=30){$("feed-pill").textContent="LIVE · BIQUOTE";$("feed-pill").className="pill good";$("feed-label").textContent="BIQUOTE SIGNALR · LIVE TICKS";$("feed-detail").textContent="BiQuote "+route.biQuoteSymbol+" · last verified tick "+liveAge+"s ago. Indicative reference pricing, not broker execution pricing.";return;}
-    const fresh=Boolean(snap?.isFresh);
-    $("feed-pill").textContent=snap?.barCount?(fresh?"BIQUOTE · FRESH OHLC":"BIQUOTE · STALE OHLC"):"BIQUOTE · NO DATA";
-    $("feed-pill").className="pill "+(fresh?"good":snap?.barCount?"warn":"bad");
-    $("feed-label").textContent=snap?.barCount?"BIQUOTE REST · "+(fresh?"CANDLES FRESH":"CANDLES STALE"):"BIQUOTE · DATA UNAVAILABLE";
-    $("feed-detail").textContent=snap?.barCount?route.quoteBasis+". "+snap.barCount+" validated candles; no recent SignalR tick has been verified.":"BiQuote is the selected provider, but no validated candle snapshot is loaded. SiftingIO status is intentionally not shown as the active feed.";
+  const symbol=selectedSymbol(),route=resolveProviderRoute(symbol);
+  if(zentrixVelaRequired&&!zentrixVelaPreviewActive){
+    $("feed-pill").textContent="MARKET DATA UNAVAILABLE";$("feed-pill").className="pill bad";
+    $("feed-label").textContent="VELA STARTUP REQUIRED";
+    $("feed-detail").textContent="Vela has not completed verified startup. No provider is reported as connected.";
     return;
   }
-  if(selectedSymbol()==="NASDAQ"&&activeChartProvider==="BiQuote"){$("feed-pill").textContent="BIQUOTE · UNSUPPORTED";$("feed-pill").className="pill warn";$("feed-label").textContent="NASDAQ COMPOSITE NOT MAPPED";$("feed-detail").textContent="No verified BiQuote Nasdaq Composite symbol. USTEC is Nasdaq-100 and is not an equivalent substitute.";return;}
-  if(activeChartProvider==="Binance"||(route?.browserDirectRest&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO")){
-    if(restoreLiveStreamStatus())return;
-    const snap=activeSnapshot?.symbol===selectedSymbol()&&activeSnapshot?.timeframe===activeTf?activeSnapshot:null;
-    const ok=Boolean(snap?.barCount);
-    const fresh=Boolean(snap?.isFresh);
-    $("feed-pill").textContent=fresh?"BINANCE · PUBLIC SPOT":ok?"BINANCE · "+snap.sourceStatus.toUpperCase():"BINANCE · ERROR";
-    $("feed-pill").className="pill "+(fresh?"good":ok?"warn":"bad");
-    $("feed-label").textContent=ok?"BINANCE PUBLIC VISION · NO KEY":"BINANCE PUBLIC VISION UNAVAILABLE";
-    $("feed-detail").textContent=ok
-      ?(route?.note||"Binance Public Vision")+" Active snapshot: "+snap.barCount+" closed candles ("+snap.sourceStatus+"). Zero SiftingIO credits used."
-      :"Binance Public Vision data is not currently loaded for "+(route?.providerSymbols?.binance||selectedSymbol())+" "+activeTf+". No SiftingIO crypto spot fallback is silently substituted.";
-    drawChartOverlays();
+  if(symbol==="NASDAQ"||!route?.biQuoteSymbol){
+    $("feed-pill").textContent="BIQUOTE · UNSUPPORTED";$("feed-pill").className="pill warn";
+    $("feed-label").textContent="NO VERIFIED BIQUOTE SYMBOL";
+    $("feed-detail").textContent="BiQuote has no verified mapping for "+symbol+". No alternate provider or index proxy is substituted.";
     return;
   }
-  const providerName="SiftingIO";
-  const candleQuery=supabase.from("market_data").select("observed_at,quality_status,is_delayed,raw_metadata")
-    .eq("instrument_symbol",selectedSymbol()).eq("timeframe",activeTf)
-    .filter("raw_metadata->>provider_name","eq","SiftingIO");
-  const [{data,error},{data:candle,error:candleError}]=await Promise.all([
-    supabase.functions.invoke("zentrix-status",{method:"GET"}),
-    candleQuery.order("observed_at",{ascending:false}).limit(1).maybeSingle()
-  ]);
-  if(error){
-    priceSourceTrusted=false;
-    if(restoreLiveStreamStatus())return;
-    $("feed-label").textContent="STATUS CHECK FAILED";
-    $("feed-pill").textContent="STATUS UNAVAILABLE";$("feed-pill").className="pill warn";
-    $("feed-detail").textContent="ZENTRIX could not retrieve provider status. Existing chart data is not automatically considered fresh.";
+  const snap=activeSnapshot?.symbol===symbol&&activeSnapshot?.timeframe===activeTf&&activeChartProvider==="BiQuote"?activeSnapshot:null;
+  const liveAge=liveLastTickAt?Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000)):null;
+  const live=liveAge!==null&&liveAge<=30&&liveStreamSymbol===symbol+"|BiQuote";
+  if(live){
+    $("feed-pill").textContent="LIVE · BIQUOTE";$("feed-pill").className="pill good";
+    $("feed-label").textContent="BIQUOTE SIGNALR · LIVE TICKS";
+    $("feed-detail").textContent="BiQuote "+route.biQuoteSymbol+" · last matching tick "+liveAge+"s ago. Indicative reference pricing, not broker execution pricing.";
     return;
   }
-  const providers=data?.providers||[];
-  const source=providers.find(p=>p.data_category==="price"&&p.provider===providerName);
-  const successAt=source?.last_success_at?Date.parse(source.last_success_at):NaN;
-  const successAge=Number.isFinite(successAt)?Date.now()-successAt:Infinity;
-  const recent=source?.status==="connected"&&successAge>=0&&successAge<=10*60*1000;
-  const candleAge=candle?.observed_at?Date.now()-Date.parse(candle.observed_at):Infinity;
-  const candleFresh=Boolean(!candleError&&candle&&candle.quality_status==="valid"&&!candle.is_delayed&&candle.raw_metadata?.closed_candle===true&&candleAge>=0&&candleAge<=(tfMaxAgeMs[activeTf]||120000));
-  const providerReady=Boolean(recent&&source?.terms_verified===true);
-  priceSourceTrusted=Boolean(providerReady&&candleFresh);
-  const ready=priceSourceTrusted;
-  $("feed-pill").textContent=ready?"CONNECTED · VERIFIED CANDLE":providerReady?"PROVIDER UP · CANDLE STALE":source?.status==="connected"&&!source?.terms_verified?"PROVIDER TERMS PENDING":source?.status==="connected"?"CONNECTED · SYNC AGED":"NOT CONNECTED";
-  $("feed-pill").className="pill "+(ready?"good":providerReady?"warn":source?.status==="connected"?"warn":"bad");
-  $("feed-label").textContent=ready?"DATA LINK READY · PERSONAL USE":providerReady?"PROVIDER CONNECTED · SELECTED CANDLE NOT FRESH":source?.status==="connected"&&!source?.terms_verified?"PROVIDER TERMS NOT VERIFIED":source?.status==="connected"?"DATA LINK CONNECTED · SYNC AGED":"DATA LINK NOT CONNECTED";
-  $("feed-detail").textContent=ready
-    ?providerName+" · "+selectedSymbol()+" "+activeTf+" has a verified closed candle. Personal/internal use only; periodic REST snapshots, not necessarily tick-by-tick streaming."
-    :providerReady
-      ?"SiftingIO is reachable, but "+selectedSymbol()+" "+activeTf+" has no fresh, verified, closed candle. No trade decision can use this snapshot. Last candle: "+(candle?.observed_at||"not available")+"."
-      :source?.status==="connected"
-        ?"Provider is connected, but its last successful sync is older than 10 minutes. Stored candles remain reference data until refreshed."
-        :providerName+" is not currently confirming a connected price feed. No synthetic prices or candles will be shown.";
-  if(restoreLiveStreamStatus())return;
-  drawChartOverlays();
+  const fresh=Boolean(snap?.barCount&&snap.isFresh);
+  $("feed-pill").textContent=snap?.barCount?(fresh?"BIQUOTE · FRESH OHLC":"BIQUOTE · STALE OHLC"):"BIQUOTE · NO DATA";
+  $("feed-pill").className="pill "+(fresh?"good":snap?.barCount?"warn":"bad");
+  $("feed-label").textContent=snap?.barCount?"BIQUOTE REST · "+(fresh?"CANDLES FRESH":"CANDLES STALE"):"BIQUOTE · DATA UNAVAILABLE";
+  $("feed-detail").textContent=snap?.barCount?route.quoteBasis+". "+snap.barCount+" validated candles; no recent SignalR tick is verified.":"BiQuote is the only configured market-data source, but no validated candle snapshot is loaded for "+symbol+" "+activeTf+".";
 }
-
-const SIFTINGIO_FUNDAMENTALS_SYMBOLS=new Set(["AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","AMD"]);
-async function loadFundamentals(symbol=selectedSymbol(),force=false){
-  const panel=$("fundamentals-panel");
-  if(!panel)return;
-  const route=resolveProviderRoute(symbol);
-  if(route?.assetClass!=="stocks"||!SIFTINGIO_FUNDAMENTALS_SYMBOLS.has(symbol)){panel.classList.add("hidden");return;}
-  panel.classList.remove("hidden");
-  const status=$("fundamentals-status"),content=$("fundamentals-content");
-  status.textContent="LOADING";status.className="pill warn";
-  content.innerHTML="<p class='muted-copy'>Loading company profile, reported ratios and recent SEC filings…</p>";
-  try{
-    const {data,error}=await supabase.functions.invoke("zentrix-fundamentals",{body:{symbol,force}});
-    if(error||!data?.ok)throw new Error(data?.detail||data?.error||error?.message||"Fundamentals unavailable");
-    if(selectedSymbol()!==symbol)return;
-    const sections=[["Company profile",data.profile],["Reported financial ratios",data.ratios],["Recent SEC filings",data.filings]];
-    content.innerHTML=sections.map(([title,value])=>{
-      const encoded=esc(JSON.stringify(value??{},null,2).slice(0,7000));
-      return "<details class='fundamental-section' open><summary>"+esc(title)+"</summary><pre>"+encoded+"</pre></details>";
-    }).join("")+"<p class='fundamentals-footnote'>Retrieved "+esc(new Date(data.retrieved_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}))+" IST · Source: SiftingIO · P/E, P/B and EV/EBITDA are not supplied by this ratios endpoint.</p>";
-    status.textContent="SIFTINGIO · "+symbol;status.className="pill good";
-  }catch(error){
-    if(selectedSymbol()!==symbol)return;
-    status.textContent="UNAVAILABLE";status.className="pill warn";
-    content.innerHTML="<p class='muted-copy'>"+esc(error?.message||"Could not load company fundamentals.")+"</p>";
-  }
-}
-
-
-/* One visible market picker only: searchable symbol picker above. */
-/* Native top-layer archive chooser; hidden select remains source of truth for existing history logic. */
-(function initChatArchivePicker(){
- const native=$("conversation-select");if(!native||native.dataset.archivePicker==="1")return;
- native.dataset.archivePicker="1";
- const trigger=document.createElement("button");trigger.type="button";trigger.className="archive-trigger";trigger.setAttribute("aria-haspopup","dialog");trigger.setAttribute("aria-expanded","false");
- const dialog=document.createElement("dialog");dialog.className="chat-archive-dialog";dialog.setAttribute("aria-label","Select saved conversation");
- const head=document.createElement("header");head.className="archive-head";head.innerHTML='<div><small>CHAT ARCHIVE</small><h3>Choose conversation</h3></div><button type="button" class="archive-close" aria-label="Close archive">×</button>';
- const list=document.createElement("div");list.className="archive-list";list.setAttribute("role","listbox");list.setAttribute("aria-label","Saved conversations");
- const close=()=>{dialog.classList.remove("open");if(dialog.open)dialog.close();trigger.setAttribute("aria-expanded","false");};
- const sync=()=>{const opt=native.selectedOptions[0];trigger.innerHTML='<small>CHAT ARCHIVE</small><strong>'+esc(opt?.textContent||"Select saved chat")+'</strong>';list.querySelectorAll(".archive-chat-choice").forEach(b=>{const active=b.dataset.value===native.value;b.classList.toggle("selected",active);b.setAttribute("aria-selected",String(active));});trigger.disabled=native.disabled;};
- const rebuild=()=>{list.replaceChildren();[...native.options].forEach(opt=>{const row=document.createElement("div");row.className="archive-row";row.setAttribute("role","option");row.dataset.value=opt.value;row.setAttribute("aria-selected",String(opt.value===native.value));const choose=document.createElement("button");choose.type="button";choose.className="archive-chat-choice";choose.dataset.value=opt.value;choose.setAttribute("aria-selected",String(opt.value===native.value));choose.textContent=opt.textContent||"Saved conversation";choose.addEventListener("click",()=>{native.value=opt.value;native.dispatchEvent(new Event("change",{bubbles:true}));sync();close();});const trash=document.createElement("button");trash.type="button";trash.className="archive-trash";trash.setAttribute("aria-label","Delete conversation "+(opt.textContent||"Saved conversation"));trash.title="Delete this conversation";trash.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg>';trash.addEventListener("click",async e=>{e.stopPropagation();try{const deleted=await deleteCurrentConversation(opt.value);if(deleted)rebuild();}catch(error){addMessage("assistant","CHAT HISTORY","The conversation could not be deleted: "+(error?.message||"Unknown error"));}});row.append(choose,trash);list.append(row);});sync();};
- trigger.addEventListener("click",()=>{if(native.disabled)return;rebuild();dialog.showModal();dialog.classList.add("open");trigger.setAttribute("aria-expanded","true");});
- dialog.addEventListener("click",e=>{if(e.target===dialog)close();});
- dialog.addEventListener("close",()=>{dialog.classList.remove("open");trigger.setAttribute("aria-expanded","false");});
- head.querySelector(".archive-close").addEventListener("click",close);
- native.addEventListener("change",sync);
- native.classList.add("archive-native");native.insertAdjacentElement("beforebegin",trigger);document.body.append(dialog);dialog.append(head,list);sync();
- const observer=new MutationObserver(rebuild);observer.observe(native,{childList:true,subtree:true,attributes:true});
-})();
-
 function updateSymbolPickerLabel(){const current=$("symbol-search-current");if(!current)return;const item=ZENTRIX_SYMBOL_CATALOG.find(x=>x.symbol===selectedSymbol());current.textContent=item?item.icon+" "+item.symbol+" · "+item.name:selectedSymbol();}
-$("symbol").addEventListener("change",async()=>{const symbol=selectedSymbol(),route=resolveProviderRoute(symbol);updateSymbolPickerLabel();updateChartInstrumentName();closeLiveMarketStream(true);chartHasData=false;latestAnalysis=null;localMtfAnalysis=null;activeSnapshot=null;pinnedCursor=null;$("cursor-hud")?.classList.remove("is-pinned");$("cursor-ask-btn")?.classList.add("hidden");if($("cursor-pin-btn"))$("cursor-pin-btn").textContent="Pin cursor";loadUserDrawings();calculatePosition();subscribeMarketData();if(multiChart?.isActive())multiChart.setAllSymbols(symbol);loadFundamentals(symbol);updateAIContextPill();scheduleChatSave();if(zentrixVelaPreviewActive){const status=$("vela-preview-status");if(status){status.hidden=false;status.textContent="Switching chart and AI context to "+symbol+" · "+activeTf+"…";}const result=await syncZentrixVelaMarket();if(!result?.ok){if(status)status.textContent="PAIR SWITCH FAILED · "+symbol+" · "+(result?.reason||"New candles were not confirmed. Previous market must not be treated as current.");return result;}connectLiveMarketStream();return result;}const initialLoad=await loadChart();connectLiveMarketStream();if(!(route?.browserDirectRest&&route.primaryProvider==="Binance"))await syncMarket(symbol,"symbol-change",activeTf);return initialLoad;});
+$("symbol").addEventListener("change",async()=>{
+  const symbol=selectedSymbol();
+  updateSymbolPickerLabel();updateChartInstrumentName();
+  closeLiveMarketStream(true);chartHasData=false;latestAnalysis=null;localMtfAnalysis=null;activeSnapshot=null;pinnedCursor=null;
+  $("cursor-hud")?.classList.remove("is-pinned");$("cursor-ask-btn")?.classList.add("hidden");
+  if($("cursor-pin-btn"))$("cursor-pin-btn").textContent="Pin cursor";
+  loadUserDrawings();calculatePosition();if(multiChart?.isActive())multiChart.setAllSymbols(symbol);
+  updateAIContextPill();scheduleChatSave();
+  const status=$("vela-preview-status");
+  if(status){status.hidden=false;status.textContent="Switching chart and AI context to "+symbol+" · "+activeTf+"…";}
+  const result=zentrixVelaPreviewActive?await syncZentrixVelaMarket():await toggleZentrixVelaPreview(true);
+  if(!result?.ok){
+    if(status)status.textContent="PAIR SWITCH FAILED · "+symbol+" · "+(result?.reason||"No verified BiQuote data. No alternate provider is used.");
+    return result;
+  }
+  connectLiveMarketStream();return result;
+});
 $("chart-refresh").addEventListener("click",()=>{liveStreamBlocked=false;connectLiveMarketStream();if(multiChart?.isActive())multiChart.refreshAll();syncMarket(selectedSymbol(),"manual",activeTf);});
 $("biquote-audit")?.addEventListener("click",async()=>{
  const button=$("biquote-audit");if(!button||button.disabled||!currentSession)return;
@@ -1799,15 +1368,9 @@ $("biquote-audit")?.addEventListener("click",async()=>{
   addMessage("assistant","BIQUOTE AUDIT ERROR",String(error?.message||error));
  }finally{button.disabled=false;button.textContent=old;}
 });
-$("fundamentals-refresh")?.addEventListener("click",()=>loadFundamentals(selectedSymbol(),true));
 const AUTO_SYNC_MS=6*60*1000;
 setInterval(()=>{
   if(!currentSession||document.visibilityState!=="visible")return;
-  const route=resolveProviderRoute(selectedSymbol());
-  if(route?.browserDirectRest&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO"){
-    if(!liveMarketSocket||liveMarketSocket.readyState!==WebSocket.OPEN)connectLiveMarketStream();
-    return;
-  }
   if(liveMarketSocket&&liveMarketSocket.readyState===WebSocket.OPEN)return;
   if(Date.now()-lastSyncAt>=AUTO_SYNC_MS)syncMarket(selectedSymbol(),"auto",activeTf);
 },15000);
@@ -1818,7 +1381,17 @@ document.addEventListener("visibilitychange",()=>{
   if(Date.now()-lastSyncAt>=AUTO_SYNC_MS)syncMarket(selectedSymbol(),"auto",activeTf);
   else loadChart();
 });
-$("timeframes").addEventListener("click",async e=>{const b=e.target.closest("button[data-tf]");if(!b)return;activeTf=b.dataset.tf;liveCandle=null;document.querySelectorAll("#timeframes button").forEach(x=>x.classList.toggle("active",x===b));loadUserDrawings();chartHasData=false;const symbol=selectedSymbol(),route=resolveProviderRoute(symbol);if(zentrixVelaPreviewActive){const status=$("vela-preview-status");if(status){status.hidden=false;status.textContent="Switching timeframe to "+activeTf+" · "+symbol+"…";}const result=await syncZentrixVelaMarket();if(!result?.ok){if(status)status.textContent="TIMEFRAME SWITCH FAILED · "+(result?.reason||"Fresh candles not confirmed.");return;}connectLiveMarketStream();scheduleChatSave();return;}const initialLoad=await loadChart();if(route?.browserDirectRest&&route.primaryProvider==="Binance")connectLiveMarketStream();else await syncMarket(symbol,"timeframe-change",activeTf);scheduleChatSave();});
+$("timeframes").addEventListener("click",async e=>{
+  const button=e.target.closest("button[data-tf]");if(!button)return;
+  activeTf=button.dataset.tf;liveCandle=null;
+  document.querySelectorAll("#timeframes button").forEach(item=>item.classList.toggle("active",item===button));
+  loadUserDrawings();chartHasData=false;
+  const symbol=selectedSymbol(),status=$("vela-preview-status");
+  if(status){status.hidden=false;status.textContent="Switching timeframe to "+activeTf+" · "+symbol+"…";}
+  const result=zentrixVelaPreviewActive?await syncZentrixVelaMarket():await toggleZentrixVelaPreview(true);
+  if(!result?.ok){if(status)status.textContent="TIMEFRAME SWITCH FAILED · "+(result?.reason||"BiQuote history was not verified.");return;}
+  connectLiveMarketStream();scheduleChatSave();
+});
 
 function currentTimeframeDrawings(){
  const sym=selectedSymbol();
@@ -2000,7 +1573,7 @@ function renderMarketEvidence(d){
   if(frame?.sweepHigh)line+="; high sweep";
   lines.push(line+".");
  }
- lines.push(prov==="Binance"?"Exchange spot volume is present on Binance klines, but CVD, footprint, and order-book flow are not inferred from OHLC candles.":"Volume-derived metrics such as VWAP, OBV and volume profile are not available from the current OHLC-only feed.");
+ lines.push("Volume-derived metrics such as VWAP, OBV and volume profile are not available from the current OHLC-only feed.");
  lines.push("No trade verdict has been forced. Ask for a trade plan or entry assessment if you want that separate evaluation.");
  return lines.join("\n");
 }
@@ -2076,36 +1649,12 @@ function isLiveChartQuestion(prompt){
     && /\b(?:chart|market|xauusd|xau\/usd|btcusd|ethusd|btc|eth)\b/i.test(prompt);
 }
 async function getChartAccessAnswer(symbol){
-  const route=resolveProviderRoute(symbol);
-  if(route?.browserDirectRest&&route.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO"){
-    const snap=activeSnapshot?.symbol===symbol&&activeSnapshot?.timeframe===activeTf?activeSnapshot:null;
-    if(!snap?.barCount)return "Binance Public Vision data for "+route.providerSymbols.binance+" ("+activeTf+") is not loaded yet. Click Refresh to load it; I will not substitute SiftingIO crypto spot.";
-    const lastTime=snap.latestCandleTime?new Date(snap.latestCandleTime*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
-    return "Yes. I am reading "+symbol+" via Binance Public Vision "+route.providerSymbols.binance+" ("+route.quoteBasis+") on "+activeTf.toUpperCase()+". Status: "+snap.sourceStatus.toUpperCase()+". Latest price: "+formatPrice(snap.latestPrice)+" ("+snap.latestPriceKind.replace(/_/g," ")+"), "+snap.barCount+" closed candles, latest timestamp "+lastTime+". Note: quote basis is USDT spot proxy, not USD spot.";
-  }
-  const [{data:status,error:statusError},{data:candle,error:candleError}]=await Promise.all([
-    supabase.functions.invoke("zentrix-status",{method:"GET"}),
-    supabase.from("market_data").select("observed_at,quality_status,is_delayed,close_price,raw_metadata")
-      .eq("instrument_symbol",symbol).eq("timeframe",activeTf)
-      .filter("raw_metadata->>provider_name","eq","SiftingIO")
-      .order("observed_at",{ascending:false}).limit(1).maybeSingle()
-  ]);
-  if(statusError||!status)return "I can’t confirm live chart access right now because the feed status could not be verified. I won’t guess from old prices.";
-  const source=(status.providers||[]).find(p=>p.provider==="SiftingIO"&&p.data_category==="price");
-  const lastSuccess=source?.last_success_at?new Date(source.last_success_at):null;
-  const lastCandle=candle?.observed_at?new Date(candle.observed_at):null;
-  const ageMs=lastCandle?Date.now()-lastCandle.getTime():Infinity;
-  const maxAge=tfMaxAgeMs[activeTf]||120000;
-  const recentSync=lastSuccess&&Number.isFinite(lastSuccess.getTime())&&Date.now()-lastSuccess.getTime()>=0&&Date.now()-lastSuccess.getTime()<=10*60*1000;
-  const fresh=!candleError&&source?.status==="connected"&&source?.terms_verified===true&&recentSync&&lastCandle&&Number.isFinite(ageMs)&&ageMs>=0&&ageMs<=maxAge&&candle.quality_status==="valid"&&!candle.is_delayed;
-  const time=d=>d&&!isNaN(d)?d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
-  if(fresh)return "Yes. I can read the latest verified "+symbol+" "+activeTf+" candle, timestamped "+time(lastCandle)+". The feed uses periodic SiftingIO snapshots, not tick-by-tick streaming.";
-  const reason=source?.terms_verified!==true
-    ?"The source terms are not approved for trade decisions in this app's current distribution."
-    :String(source?.last_error_summary||"").toLowerCase().includes("credit")||String(source?.last_error_summary||"").toLowerCase().includes("limit")
-    ?"SiftingIO has rate-limited the free API allowance."
-    :"The provider is not currently confirming a healthy live feed.";
-  return "Not reliably right now. "+reason+" Last successful provider sync: "+time(lastSuccess)+". Latest stored "+symbol+" "+activeTf+" candle: "+time(lastCandle)+". I can explain chart concepts, but I won’t describe these stored candles as live market conditions.";
+  const snap=activeSnapshot?.symbol===symbol&&activeSnapshot?.timeframe===activeTf&&activeChartProvider==="BiQuote"?activeSnapshot:null;
+  if(!snap?.barCount)return "I cannot confirm a verified BiQuote snapshot for "+symbol+" "+activeTf+" yet. Vela is the chart engine; BiQuote is the only market-data source. I will not use stored data from another provider.";
+  const lastTime=snap.latestCandleTime?new Date(snap.latestCandleTime*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"not recorded";
+  const tickAge=liveLastTickAt?Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000)):null;
+  const live=tickAge!==null&&tickAge<=30&&liveStreamSymbol===symbol+"|BiQuote";
+  return "Yes. Vela is displaying "+symbol+" using BiQuote "+(snap.providerSymbol||symbol)+" on "+activeTf.toUpperCase()+". "+(live?"A matching SignalR tick was received "+tickAge+" seconds ago. ":"No recent SignalR tick is verified; this is the latest validated historical candle. ")+"Latest price: "+formatPrice(snap.latestPrice)+". "+snap.barCount+" closed candles; latest candle timestamp "+lastTime+". Quote basis: "+(snap.quoteBasis||"BiQuote reference data")+".";
 }
 function isFeedProbePrompt(prompt){
   return /\b(?:test|check|probe)\b/i.test(prompt) && /\b(?:biquote|alternate feed|alternative feed|other feed)\b/i.test(prompt);
@@ -2142,7 +1691,7 @@ async function runAnalysis(prompt){
         const r=resolveProviderRoute(symbol);
         return currentBars.length?buildMarketDataSnapshot({
           symbol,timeframe:activeTf,provider:activeChartProvider,
-          providerSymbol:r?.providerSymbols?.[activeChartProvider==="Binance"?"binance":"siftingio"]||symbol,
+          providerSymbol:r?.providerSymbols?.biquote||symbol,
           quoteBasis:r?.quoteBasis||null,
           closedCandles:currentBars,formingCandle:liveCandle
         }):null;
@@ -2202,6 +1751,7 @@ async function runAnalysis(prompt){
   if(!chartActionFollowup&&overlayFollowup(prompt)){busy=false;$("send-analysis").disabled=false;return;}
   const wait=addMessage("assistant","ZENTRIX",marketMode?"Checking market data and preparing analysis…":feedProbeQuestion?"Checking the alternate market-data feed…":"Preparing a response…");wait.classList.add("is-loading");setAnalysisStage(marketMode?"Checking market data…":"Preparing response…",true);if(marketMode)setThinkingStep("data");
   try{
+    if(marketMode&&!zentrixVelaPreviewActive){throw new Error("Market analysis is blocked because Vela has not loaded a verified snapshot from the configured provider route. Refresh the chart and confirm its data status before asking for analysis. No unverified or mismatched provider data will be used.");}
     if(chartAccessQuestion){wait.querySelector(".message-body").textContent=await getChartAccessAnswer(symbol);return;}
     if(feedProbeQuestion){
       const {data,error}=await supabase.functions.invoke("zentrix-biquote-test",{body:{}});
@@ -2212,8 +1762,6 @@ async function runAnalysis(prompt){
       wait.querySelector(".message-body").textContent="BIQUOTE TEST — "+(q.live_check==="fresh_quote"?"FRESH QUOTE CONFIRMED":"NO FRESH QUOTE — STALE OR UNAVAILABLE")+"\nHealth service: "+(h.status||"unknown")+"; checked "+(h.timestamp||"timestamp unavailable")+"\nXAUUSD mid: "+price+"; bid: "+(q.bid??"—")+"; ask: "+(q.ask??"—")+"; spread: "+(q.spread??"—")+"\nQuote timestamp: "+stamp+"; age: "+(q.age_seconds===null?"unknown":q.age_seconds+" seconds")+"; source: "+(q.source||"not identified")+"\nMarket state: "+(q.market_state||"not supplied")+"\n1m candles returned: "+(c.returned??0)+"; latest: "+(c.latest_open_time||"unavailable")+"\n\nRead-only diagnostic only. A healthy service does not mean a live market quote. BiQuote prices are indicative, may differ from OANDA:XAUUSD, and are not approved for trading decisions.";
       return;
     }
-    const activeRoute=resolveProviderRoute(symbol);
-    const useDirectBinance=Boolean(marketMode&&!zentrixVelaPreviewActive&&activeRoute?.browserDirectRest&&activeRoute.primaryProvider==="Binance"&&activeChartProvider!=="SiftingIO");
     let data=null;
     if(marketMode){
        aiStructureDrawings=[];
@@ -2221,81 +1769,26 @@ async function runAnalysis(prompt){
        overlaysEnabled=false;
        drawChartOverlays();
        const requiredFrames=["1m","5m","15m","30m","1h","4h","1d"];
-       if(useDirectBinance){
-         setAnalysisStage("Loading all seven "+activeRoute.providerSymbols.binance+" timeframes from Binance Public Vision…",true);
-         wait.querySelector(".message-body").textContent="Fetching unified 7-timeframe Binance Public Vision snapshot ("+activeRoute.providerSymbols.binance+", "+activeRoute.quoteBasis+")…";
-         const results=await Promise.all(requiredFrames.map(async tf=>{
-           try{
-             const res=await fetchBinanceCandles(symbol,tf,250);
-             return {tf,res};
-           }catch(err){
-             return {tf,res:{ok:false,error:err?.message||"network error"}};
-           }
-         }));
-         const tfBars={};
-         let activeFetch=null;
-         const failedTfs=[];
-         for(const {tf,res} of results){
-           if(res?.ok&&res.closedCandles?.length){
-             tfBars[tf]=res.closedCandles;
-             mtfBarsCache[symbol+":"+tf]=res.closedCandles.slice(-180);
-             if(tf===activeTf)activeFetch=res;
-           }else{
-             failedTfs.push(tf+" ("+(res?.error||"unavailable")+")");
-           }
-         }
-         if(!activeFetch?.ok||!activeFetch.closedCandles?.length){
-           wait.querySelector(".message-body").textContent="Binance Public Vision failed for active timeframe "+activeTf+" ("+(activeFetch?.error||"no valid candles")+"). Analysis aborted — ZENTRIX will NOT substitute SiftingIO crypto spot because quote basis and candle history differ.";
-           return;
-         }
-         // Sync active chart series + activeSnapshot with the exact same Binance fetch fed into MTF & AI
-         activeChartProvider="Binance";
-         const liveTickFresh=liveStreamSymbol===symbol+"|"+activeTf&&liveLastTickAt&&(Date.now()-liveLastTickAt<=30_000)&&Number.isFinite(liveCandle?.close);
-         activeSnapshot=buildMarketDataSnapshot({
-           symbol,timeframe:activeTf,provider:"Binance",
-           providerSymbol:activeFetch.providerSymbol,
-           quoteBasis:activeFetch.quoteBasis,
-           closedCandles:activeFetch.closedCandles,
-           formingCandle:liveCandle&&liveCandle.time>=activeFetch.closedCandles.at(-1).time?liveCandle:activeFetch.formingCandle,
-           liveTick:liveTickFresh?{symbol,price:liveCandle.close,receivedAtMs:liveLastTickAt}:null,
-           rejectedCount:activeFetch.rejected,
-         });
-         const series=activeSnapshot.chartCandles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
-         candleSeries?.setData(series);
-         barTimes=series.map(b=>b.time);
-         currentBars=activeSnapshot.closedCandles;
-         chartHasData=true;liveChartContext=symbol+"|"+activeTf;
-         $("chart-symbol").textContent=symbol+" · "+activeFetch.providerSymbol;
-         $("chart-symbol").dataset.loadedSymbol=symbol;$("chart-symbol").dataset.loadedTf=activeTf;
-         $("chart-price").textContent=Number(activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
-         $("chart-meta").textContent=tfLabels[activeTf]+" · Binance Public Spot · "+activeSnapshot.barCount+" closed candles · USDT proxy";
-         $("chart-empty").style.display="none";
-         updateCandleClockProvider();updateCandleClockAnchor();updateAIContextPill();
-         setThinkingStep("structure");
-         localMtfAnalysis=analyzeMultiTimeframe(symbol,tfBars,{activeTimeframe:requestedTimeframe,skipFreshness:false});
-         if(failedTfs.length){
-           localMtfAnalysis.missing_timeframes=[...new Set([...(localMtfAnalysis.missing_timeframes||[]),...failedTfs])];
-         }
-         data=buildSnapshotAnalysisPayload(activeSnapshot,localMtfAnalysis,tfBars);
-         wait.querySelector(".message-body").textContent=failedTfs.length
-           ?"Binance snapshot loaded with missing timeframe(s): "+failedTfs.join(", ")+". Running transparent analysis on verified Binance candles only…"
-           :"All seven "+activeRoute.providerSymbols.binance+" timeframes loaded from Binance Public Vision. Zero SiftingIO / Supabase BTC/USD mixed.";
-       }else if(zentrixVelaPreviewActive){
-         // Vela and analysis must consume the same BiQuote snapshot. Never refresh
-         // SiftingIO behind a BiQuote chart and then compare unrelated prices.
+       if(zentrixVelaPreviewActive){
+         // Analysis must use the exact provider and quote basis currently displayed by Vela.
          const activeKey=symbol+"|"+requestedTimeframe;
          const activeEntry=zentrixVelaBarsCache.get(activeKey);
          const maxAge=Math.max(120000,tfMaxAgeMs[requestedTimeframe]||120000);
-         if(!activeEntry?.result?.ok||!activeEntry.result.closedCandles?.length||Date.now()-activeEntry.storedAt>maxAge){
-           wait.querySelector(".message-body").textContent="BiQuote chart snapshot is missing or stale for "+symbol+" "+requestedTimeframe+". Refresh the Vela chart first; no alternate provider will be substituted.";
+         const selectedProvider=activeEntry?.result?.provider||activeChartProvider;
+         if(!activeEntry?.result?.ok||(activeEntry.result.closedCandles?.length||0)<20||activeChartProvider!==selectedProvider||activeSnapshot?.symbol!==symbol||activeSnapshot?.timeframe!==requestedTimeframe||(activeSnapshot?.barCount||0)<20||Date.now()-activeEntry.storedAt>maxAge){
+           wait.querySelector(".message-body").textContent=selectedProvider+" chart snapshot is missing or stale for "+symbol+" "+requestedTimeframe+". Refresh the Vela chart first; no alternate provider will be substituted.";
            return;
          }
-         setAnalysisStage("Loading BiQuote multi-timeframe evidence for "+symbol+"…",true);
-         wait.querySelector(".message-body").textContent="Using the exact validated BiQuote candles already loaded by Vela, then checking the other six timeframes from BiQuote only…";
-         const results=await Promise.all(requiredFrames.filter(tf=>tf!==requestedTimeframe).map(async tf=>{
-           try{return {tf,res:await fetchBiQuoteCandles(symbol,tf,250)};}
-           catch(error){return {tf,res:{ok:false,error:error?.message||"network error"}};}
-         }));
+         setAnalysisStage("Loading "+selectedProvider+" multi-timeframe evidence for "+symbol+"…",true);
+         wait.querySelector(".message-body").textContent="Using the exact validated "+selectedProvider+" candles already loaded by Vela, then checking the other timeframes from the same provider only…";
+         const results=[];
+         for(const tf of requiredFrames.filter(frame=>frame!==requestedTimeframe)){
+           try{
+             const res=await fetchZentrixProviderHistory(selectedProvider,symbol,tf,250);
+             if(res.provider!==selectedProvider)throw new Error("Provider mismatch: requested "+selectedProvider+", received "+res.provider);
+             results.push({tf,res});
+           }catch(error){results.push({tf,res:{ok:false,error:error?.message||"provider request failed"}});}
+         }
          if(selectedSymbol()!==symbol||activeTf!==requestedTimeframe){
            wait.querySelector(".message-body").textContent="Market or timeframe changed while analysis was loading. The result was discarded; analyse the newly selected chart again.";
            return;
@@ -2303,14 +1796,13 @@ async function runAnalysis(prompt){
          const tfBars={[requestedTimeframe]:activeEntry.result.closedCandles};
          const failedTfs=[];
          for(const {tf,res} of results){
-           if(res?.ok&&res.closedCandles?.length)tfBars[tf]=res.closedCandles;
-           else failedTfs.push(tf+" ("+(res?.error||"no validated closed candles")+")");
+           if(res?.ok&&res.provider===selectedProvider&&res.closedCandles?.length)tfBars[tf]=res.closedCandles;
+           else failedTfs.push(tf+" ("+(res?.error||"no validated "+selectedProvider+" closed candles")+")");
          }
-         // The active chart timeframe is mandatory. Other missing frames remain
-         // explicitly missing in the MTF engine and can never be filled from SiftingIO.
-         activeChartProvider="BiQuote";
+         // Never fill missing timeframes with another provider or quote basis.
+         activeChartProvider=selectedProvider;
          activeSnapshot=buildMarketDataSnapshot({
-           symbol,timeframe:requestedTimeframe,provider:"BiQuote",
+           symbol,timeframe:requestedTimeframe,provider:selectedProvider,
            providerSymbol:activeEntry.result.providerSymbol,
            quoteBasis:activeEntry.result.quoteBasis,
            closedCandles:activeEntry.result.closedCandles,
@@ -2318,7 +1810,7 @@ async function runAnalysis(prompt){
            rejectedCount:activeEntry.result.rejected||0,
          });
          if(!activeSnapshot.barCount){
-           wait.querySelector(".message-body").textContent="BiQuote returned no validated closed candles for the active chart. Analysis aborted.";
+           wait.querySelector(".message-body").textContent=selectedProvider+" returned no validated closed candles for the active chart. Analysis aborted.";
            return;
          }
          currentBars=activeSnapshot.closedCandles;
@@ -2328,11 +1820,14 @@ async function runAnalysis(prompt){
          localMtfAnalysis=analyzeMultiTimeframe(symbol,tfBars,{activeTimeframe:requestedTimeframe,skipFreshness:false});
          if(failedTfs.length)localMtfAnalysis.missing_timeframes=[...new Set([...(localMtfAnalysis.missing_timeframes||[]),...failedTfs])];
          data=buildSnapshotAnalysisPayload(activeSnapshot,localMtfAnalysis,tfBars);
-         data.analysis.source_validation.trusted_for_trade_analysis=false;
-         data.analysis.source_validation.note="BiQuote indicative reference data. It is not an executable broker quote and is not approved for trade qualification.";
+         if(selectedProvider==="BiQuote"){
+           data.analysis.source_validation.trusted_for_trade_analysis=false;
+           data.analysis.source_validation.note="BiQuote indicative reference data. It is not an executable broker quote and is not approved for trade qualification.";
+         }
          wait.querySelector(".message-body").textContent=failedTfs.length
-           ?"BiQuote active chart snapshot verified. Missing timeframe(s): "+failedTfs.join(", ")+". Analysis is partial; no SiftingIO fallback was used."
-           :"All seven timeframes loaded from BiQuote. The active chart and analysis share the same validated snapshot. Trade qualification remains blocked because this is indicative reference data.";
+           ?selectedProvider+" active chart snapshot verified. Missing timeframe(s): "+failedTfs.join(", ")+". Analysis is partial; no other provider was mixed."
+           : "All required timeframes loaded from "+selectedProvider+". The active chart and analysis share the same provider and quote basis."+(selectedProvider==="BiQuote"?" Trade qualification remains blocked because this is indicative reference data.":"");
+
        }else{
          setAnalysisStage("Refreshing all seven timeframes for "+symbol+"…",true);
          wait.querySelector(".message-body").textContent="Checking and refreshing the required timeframe set…";
@@ -2352,7 +1847,7 @@ async function runAnalysis(prompt){
          await loadChart();await loadFeedStatus();
        }
      }
-    setAnalysisStage(marketMode?"Building the market narrative and checking timeframe evidence…":"Generating the answer…",true);wait.classList.add("is-loading");if(marketMode&&!useDirectBinance)setThinkingStep("structure");
+    setAnalysisStage(marketMode?"Building the market narrative and checking timeframe evidence…":"Generating the answer…",true);wait.classList.add("is-loading");if(marketMode)setThinkingStep("structure");
     if(!marketMode){
       const recent=[...document.querySelectorAll(".chat-message:not(.is-loading)")].slice(-13,-1).map(node=>{
         const role=node.classList.contains("user")?"USER":"ZENTRIX";
@@ -2365,7 +1860,7 @@ async function runAnalysis(prompt){
       wait.querySelector(".message-body").innerHTML=formatMessageHtml(answer);
       return;
     }
-    if(!useDirectBinance&&!zentrixVelaPreviewActive){
+    if(!zentrixVelaPreviewActive){
       const invoked=await supabase.functions.invoke("zentrix-analyze",{body:{symbol,prompt:analysisRequestPrompt,mode:"market",skip_ai:true}});
       data=invoked.data;
       const error=invoked.error;
@@ -2394,9 +1889,7 @@ async function runAnalysis(prompt){
             mtfBarsCache[symbol+":"+tf]=srvCandles[tf].map(r=>Array.isArray(r)?{time:Number(r[0]),open:Number(r[1]),high:Number(r[2]),low:Number(r[3]),close:Number(r[4])}:r);
           }
         }
-        if(!useDirectBinance){
-          localMtfAnalysis=analyzeMultiTimeframe(symbol,srvCandles,{activeTimeframe:activeTf,skipFreshness:false});
-        }
+        localMtfAnalysis=analyzeMultiTimeframe(symbol,srvCandles,{activeTimeframe:activeTf,skipFreshness:false});
         updateMtfMatrixUI(localMtfAnalysis);
         renderJournal();
       }
@@ -2498,7 +1991,7 @@ const calcDefaults={
 const calcVal=id=>$("calc-"+id)?.value??"";
 const calcNum=id=>Number(calcVal(id));
 const fmt=(v,n=2)=>Number.isFinite(v)?v.toLocaleString("en-IN",{maximumFractionDigits:n}):"—";
-function calcChartPrice(){const v=Number(($("chart-price")?.textContent||"").replace(/,/g,""));return Number.isFinite(v)&&v>0?v:NaN;}
+function calcChartPrice(){if(zentrixVelaRequired&&(!zentrixVelaPreviewActive||!activeSnapshot||activeSnapshot.symbol!==selectedSymbol()||activeSnapshot.timeframe!==activeTf||activeChartProvider!==activeSnapshot.provider))return NaN;const v=Number(($("chart-price")?.textContent||"").replace(/,/g,""));return Number.isFinite(v)&&v>0?v:NaN;}
 function calculatePosition(){
  const symbol=selectedSymbol(),spec=calcDefaults[symbol],balance=calcNum("balance"),riskPct=calcNum("risk"),distance=calcNum("stop-distance");
  $("calc-market-name").textContent=symbol;
@@ -3023,174 +2516,356 @@ function setZentrixVelaPreviewControls(disabled) {
   const selectors = ["#chart-refresh", ".drawing-toolbar button", "#ai-scan-chart", ".ai-layer-strip button"];
   for (const selector of selectors) document.querySelectorAll(selector).forEach(control => { control.disabled = disabled; });
 }
-async function syncZentrixVelaMarket() {
-  if (!zentrixVelaPreviewActive) return {ok:true,skipped:true};
-  const chart=zentrixVelaChart(),symbol=selectedSymbol();
-  const spec=resolveBiQuoteSymbol(symbol);
-  const tfMap={"1m":"1","5m":"5","15m":"15","30m":"30","1h":"60","4h":"240","1d":"D"};
-  const timeframe=tfMap[activeTf];
-  if(!chart?.setMarket||!spec||!timeframe){
-    const message=!spec?symbol+" has no verified BiQuote mapping.":"Vela cannot switch to "+activeTf+".";
-    const status=$("vela-preview-status");if(status)status.textContent=message;
-    return {ok:false,reason:message};
+async function fetchZentrixProviderHistory(provider,symbol,timeframe,limit=350) {
+  if(provider!=="BiQuote")throw new Error("BiQuote is the only enabled ZENTRIX market-data provider.");
+  const result=await fetchBiQuoteCandles(symbol,timeframe,limit);
+  if(!result?.ok)throw new Error(result?.error||"BiQuote returned no validated candles.");
+  return {...result,provider:"BiQuote",providerSymbol:result.providerSymbol||resolveBiQuoteSymbol(symbol)?.symbol,quoteBasis:result.quoteBasis||resolveBiQuoteSymbol(symbol)?.quoteBasis};
+}
+function resolveZentrixVelaProviderCandidates(symbol) {
+  const route=resolveProviderRoute(symbol);
+  const bi=resolveBiQuoteSymbol(symbol);
+  if(!route||route.primaryProvider!=="BiQuote"||!bi)return [];
+  return [{key:"biquote",provider:"BiQuote",providerSymbol:route.providerSymbols?.biquote||bi.symbol,role:"primary"}];
+}
+function createZentrixVelaProviders() {
+  const symbolsByProvider=new Map();
+  for(const option of [...document.querySelectorAll("#symbol option")]){
+    const internal=String(option.value||"").toUpperCase();
+    if(!internal)continue;
+    const route=resolveProviderRoute(internal),spec=resolveBiQuoteSymbol(internal);
+    const providerSymbol=route?.providerSymbols?.biquote||spec?.symbol;
+    if(providerSymbol)symbolsByProvider.set(providerSymbol,{internal,providerSymbol,role:"primary"});
   }
-  const generation=++zentrixVelaMarketChangeGeneration,status=$("vela-preview-status");
-  if(status)status.textContent="ZENTRIX · "+symbol+" · "+activeTf+" · BiQuote";
-  try{
-    await chart.setMarket({symbol:"biquote:"+spec.symbol,timeframe});
-    await chart.historyComplete();
-    if(generation!==zentrixVelaMarketChangeGeneration){
-      // A slower previous request must never leave the chart on an obsolete market.
-      return await syncZentrixVelaMarket();
+  const intervalMap={"1":"1m","5":"5m","15":"15m","30":"30m","30m":"30m","60":"1h","240":"4h","D":"1d","1D":"1d","1m":"1m","5m":"5m","15m":"15m","1h":"1h","4h":"4h","1d":"1d"};
+  return {biquote:()=>({
+    async listSymbols(){
+      return [...symbolsByProvider.values()].map(item=>({ticker:item.providerSymbol,prefix:"ZENTRIX",description:item.internal+" · primary"}));
+    },
+    subscribe(ticker,velaTimeframe,onBar){
+      const mapped=symbolsByProvider.get(String(ticker||"").toUpperCase());
+      const interval=intervalMap[String(velaTimeframe)];
+      if(!mapped||!interval||typeof onBar!=="function")return ()=>{};
+      const subscription={provider:"BiQuote",internal:mapped.internal,timeframe:interval,onBar};
+      zentrixVelaLiveSubscriptions.add(subscription);
+      return ()=>zentrixVelaLiveSubscriptions.delete(subscription);
+    },
+    async getBars(ticker,velaTimeframe,range={}){
+      const raw=String(ticker||"").trim(),parts=raw.split(":");
+      const providerKey=parts.length>1?(parts.shift()||"").toLowerCase():"biquote";
+      const providerSymbol=(parts.join(":")||"").toUpperCase();
+      if(providerKey!=="biquote")throw new Error("Vela provider namespace mismatch: only BiQuote is enabled.");
+      const mapped=symbolsByProvider.get(providerSymbol);
+      if(!mapped)throw new Error("No verified BiQuote mapping for Vela ticker "+raw);
+      const interval=intervalMap[String(velaTimeframe)];
+      if(!interval)throw new Error("Unsupported Vela timeframe: "+String(velaTimeframe));
+      const limit=Math.max(20,Math.min(1000,Number(range.limit)||500));
+      const result=await fetchBiQuoteCandles(mapped.internal,interval,limit);
+      if(!result?.ok)throw new Error(result?.error||"BiQuote returned no validated candle history.");
+      const rows=[...(result.closedCandles||[]),...(result.formingCandle?[result.formingCandle]:[])];
+      const unique=new Map();
+      for(const bar of rows){
+        const time=Number(bar.time)*1000;
+        const row={time,open:Number(bar.open),high:Number(bar.high),low:Number(bar.low),close:Number(bar.close),...(Number.isFinite(Number(bar.volume))?{volume:Number(bar.volume)}:{})};
+        if(!Number.isFinite(time)||![row.open,row.high,row.low,row.close].every(Number.isFinite))continue;
+        if(Number.isFinite(range.from)&&time<range.from)continue;
+        if(Number.isFinite(range.to)&&time>range.to)continue;
+        unique.set(time,row);
+      }
+      const bars=[...unique.values()].sort((a,b)=>a.time-b.time);
+      if(!bars.length)throw new Error("BiQuote returned no candles inside Vela's requested history range.");
+      const cachedResult={...result,provider:"BiQuote",providerSymbol,closedCandles:result.closedCandles||[],formingCandle:result.formingCandle||null};
+      zentrixVelaBarsCache.set(mapped.internal+"|"+interval,{result:cachedResult,storedAt:Date.now()});
+      return bars;
     }
-    const cached=zentrixVelaBarsCache.get(symbol+"|"+activeTf);
-    if(!cached?.result?.closedCandles?.length)throw new Error("Vela did not receive validated BiQuote candles for "+symbol+" "+activeTf+".");
+  })};
+}
+async function loadZentrixVelaMarket(chart,symbol,timeframe,preferredProvider=null){
+  let candidates=resolveZentrixVelaProviderCandidates(symbol);
+  if(preferredProvider){
+    const pinned=candidates.find(candidate=>candidate.provider===preferredProvider);
+    if(!pinned)throw new Error("The active ZENTRIX market source "+preferredProvider+" has no verified route for "+symbol+"; refusing to switch price sources during a timeframe change or refresh.");
+    candidates=[pinned];
+  }
+  if(!candidates.length)throw new Error(symbol+" has no verified Vela provider mapping.");
+  const failures=[];
+  const velaTimeframes={"1m":"1","5m":"5","15m":"15","30m":"30m","1h":"60","4h":"240","1d":"D"};
+  const velaTimeframe=velaTimeframes[timeframe];
+  if(!velaTimeframe)throw new Error("Unsupported Vela timeframe: "+timeframe);
+  for(const candidate of candidates){
+    let candidateError=null;
+    // BiQuote performs its own bounded REST retry; avoid multiplying its timeout.
+    for(let attempt=0;attempt<2;attempt++){
+      if(candidate.key==="biquote"&&attempt>0)break;
+      try{
+        await chart.setMarket({symbol:candidate.key+":"+candidate.providerSymbol,timeframe:velaTimeframe});
+        await chart.historyComplete();
+        const cached=zentrixVelaBarsCache.get(symbol+"|"+timeframe);
+        if(cached?.result?.provider!==candidate.provider||cached?.result?.providerSymbol!==candidate.providerSymbol)throw new Error(candidate.provider+" history completed but the cached snapshot belongs to a different provider or symbol.");
+        if((cached?.result?.closedCandles?.length||0)<20)throw new Error(candidate.provider+" history completed with only "+(cached?.result?.closedCandles?.length||0)+" validated candles; at least 20 are required.");
+        return {...candidate,cached,failures:[...failures]};
+      }catch(error){
+        candidateError=error;
+        const message=error?.message||String(error);
+        const transient=/network|timeout|temporar|408|429|500|502|503|504|fetch failed|connection reset|socket|ECONNRESET|ETIMEDOUT/i.test(message);
+        if(attempt===0&&transient){await new Promise(resolve=>setTimeout(resolve,300));continue;}
+        break;
+      }
+    }
+    failures.push(candidate.provider+" ("+candidate.role+"): "+(candidateError?.message||String(candidateError)));
+    console.warn("[ZENTRIX Vela provider route]",symbol,timeframe,candidate.provider,"failed",candidateError);
+  }
+  throw new Error("No configured provider returned validated "+symbol+" "+timeframe+" candles. "+failures.join(" | "));
+}
+async function syncZentrixVelaMarket() {
+  if(!zentrixVelaPreviewActive)return {ok:true,skipped:true};
+  const chart=zentrixVelaChart(),symbol=selectedSymbol(),timeframe=activeTf,velaHost=$("vela-chart-host");
+  const previousSymbol=activeSnapshot?.symbol||String(liveChartContext||"").split("|")[0];
+  const preferredProvider=previousSymbol===symbol?activeChartProvider:null;
+  activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;localMtfAnalysis=null;mtfBarsCache={};pinnedCursor=null;cursorState=null;zentrixVelaCursorState=null;zentrixVelaViewportState=null;updateMtfMatrixUI(null);
+  $("chart-symbol").textContent=symbol;$("chart-price").textContent="—";$("chart-time").textContent="VELA · VERIFYING MARKET DATA";
+  zentrixVelaBarsCache.delete(symbol+"|"+timeframe);
+  subscribeMarketData();
+  updateAIContextPill();
+  if(velaHost){velaHost.hidden=false;velaHost.setAttribute("data-zentrix-loading","true");}
+  if(!chart?.setMarket){const reason="Vela chart is not ready for a market switch.";const status=$("vela-preview-status");if(status)status.textContent=reason;return {ok:false,reason};}
+  const generation=++zentrixVelaMarketChangeGeneration,status=$("vela-preview-status");
+  liveCandle=null;liveLastTickAt=0;
+  if(status)status.textContent="ZENTRIX · "+symbol+" · "+timeframe+" · resolving configured provider";
+  try{
+    const selected=await loadZentrixVelaMarket(chart,symbol,timeframe,preferredProvider);
+    if(generation!==zentrixVelaMarketChangeGeneration)return {ok:false,reason:"Vela refresh was superseded by a newer market or timeframe selection."};
+    const result=selected.cached.result;
+    activeChartProvider=result.provider;
+    activeSnapshot=buildMarketDataSnapshot({symbol,timeframe,provider:result.provider,providerSymbol:result.providerSymbol,quoteBasis:result.quoteBasis,closedCandles:result.closedCandles,formingCandle:result.formingCandle,rejectedCount:result.rejected||0});
+    currentBars=activeSnapshot.closedCandles;liveCandle=activeSnapshot.formingCandle;barTimes=currentBars.map(bar=>bar.time);chartHasData=Boolean(currentBars.length);liveChartContext=symbol+"|"+timeframe;
+    mtfBarsCache[symbol+":"+timeframe]=currentBars.slice(-180);
+    runLocalAnalysisForActiveChart(false);
     zentrixVelaCursorState=null;zentrixVelaViewportState=null;connectZentrixVelaContextBridge();
     const drawings=syncZentrixDrawingsToVela();
     if(!drawings.ok)throw new Error(drawings.reason||"Drawing sync failed after market switch.");
-    activeChartProvider="BiQuote";
-    if(status)status.textContent="ZENTRIX · "+symbol+" · "+activeTf+" · BiQuote data · Vela chart synchronized.";
-    return {ok:true,symbol,timeframe,provider:"BiQuote",bars:cached.result.closedCandles.length,drawings};
+    if(velaHost)velaHost.removeAttribute("data-zentrix-loading");
+    $("chart-symbol").textContent=symbol;
+    $("chart-price").textContent=Number(activeSnapshot.formingCandle?.close??activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
+    $("chart-meta").textContent="ZENTRIX · "+tfLabels[timeframe]+" · "+activeSnapshot.barCount+" validated candles";
+    $("chart-time").textContent="ZENTRIX · "+symbol+" · "+timeframe;
+    $("feed-pill").textContent="ZENTRIX · "+(activeSnapshot.isFresh?"FRESH":"STALE");
+    $("feed-pill").className="pill "+(activeSnapshot.isFresh?"good":"warn");
+    $("feed-label").textContent="ZENTRIX VERIFIED MARKET DATA";
+    $("feed-detail").textContent="Validated market reference. Vela live polling is active; freshness and source integrity are checked internally."+(selected.failures?.length?" Provider fallback diagnostics are available in the internal audit.":"");
+    updateAIContextPill();
+    void connectLiveMarketStream();
+    const routeDiagnostics=selected.failures?.length?" · Primary provider diagnostics: "+selected.failures.join(" | "):"";
+    if(status)status.textContent="VELA · "+symbol+" · "+timeframe+" · "+result.provider+" ("+selected.role+") · "+activeSnapshot.barCount+" validated candles."+routeDiagnostics;
+    return {ok:true,symbol,timeframe,provider:result.provider,role:selected.role,bars:activeSnapshot.barCount,drawings};
   }catch(error){
-    if(generation===zentrixVelaMarketChangeGeneration&&status)status.textContent="Vela market switch failed: "+(error?.message||String(error))+".";
+    if(generation===zentrixVelaMarketChangeGeneration){
+      closeLiveMarketStream(false);
+      activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;
+      if(velaHost){velaHost.hidden=true;velaHost.removeAttribute("data-zentrix-loading");}
+      const message=error?.message||String(error);
+      $("chart-symbol").textContent=symbol;$("chart-price").textContent="—";
+      $("chart-meta").textContent=tfLabels[timeframe]+" · no verified provider data";
+      $("chart-time").textContent="VELA · NO VERIFIED MARKET DATA";
+      $("feed-pill").textContent="MARKET DATA UNAVAILABLE";$("feed-pill").className="pill bad";
+      $("feed-label").textContent="NO VERIFIED PROVIDER DATA";
+      $("feed-detail").textContent="Vela could not load "+symbol+" "+timeframe+" from its configured primary or explicitly mapped fallback. No old chart, alternate instrument or different quote basis is being presented as current data. "+message;
+      if(status)status.textContent="Vela market switch failed: "+message;
+      updateAIContextPill();
+    }
     return {ok:false,reason:String(error?.message||error)};
   }
 }
-async function toggleZentrixVelaPreview(force = null) {
-  const button = $("vela-preview-toggle");
-  const legacyHost = $("chart");
-  const velaHost = $("vela-chart-host");
-  const status = $("vela-preview-status");
-  const enable = force === null ? !zentrixVelaPreviewActive : Boolean(force);
-  if (!button || !legacyHost || !velaHost || !currentSession) return;
-  if (!enable) {
-    // Vela is the only active chart engine. The legacy chart remains hidden and is not selectable.
-    if (status) { status.hidden = false; status.textContent = "Vela is the only active chart engine."; }
-    return {ok:false,reason:"The legacy chart engine is disabled."};
+function bindZentrixVelaNativeMarketEvents(){
+  zentrixVelaMarketOff?.();zentrixVelaLoadStartOff?.();zentrixVelaLoadEndOff?.();
+  const chart=zentrixVelaChart();
+  if(!chart?.on)return;
+  const timeframeMap={"1":"1m","5":"5m","15":"15m","30":"30m","30m":"30m","60":"1h","240":"4h","D":"1d","1D":"1d","1m":"1m","5m":"5m","15m":"15m","1h":"1h","4h":"4h","1d":"1d"};
+  const providerNames={biquote:"BiQuote"};
+  zentrixVelaLoadStartOff=chart.on("load:start",event=>{
+    const requested=timeframeMap[String(event?.timeframe||"")];
+    if(!requested||requested===activeTf)return;
+    $("vela-chart-host")?.setAttribute("data-zentrix-loading","true");
+    activeSnapshot=null;activeChartProvider=null;currentBars=[];liveCandle=null;barTimes=[];chartHasData=false;liveChartContext=null;
+    $("chart-price").textContent="—";$("chart-meta").textContent="ZENTRIX · Loading "+requested+" history…";
+    $("feed-pill").textContent="ZENTRIX · LOADING";$("feed-pill").className="pill warn";
+    $("feed-detail").textContent="The selected timeframe is loading. Previous timeframe prices are not being reused.";
+    updateAIContextPill();
+  });
+  zentrixVelaLoadEndOff=chart.on("load:end",event=>{
+    const requested=timeframeMap[String(event?.timeframe||"")];
+    if(!requested||Number(event?.bars)>0||requested===activeTf)return;
+    activeTf=requested;activeSnapshot=null;activeChartProvider=null;currentBars=[];liveCandle=null;barTimes=[];chartHasData=false;liveChartContext=null;
+    $("chart-price").textContent="—";$("chart-meta").textContent="ZENTRIX · No validated "+requested+" candles";
+    $("chart-time").textContent="ZENTRIX · DATA UNAVAILABLE";
+    $("feed-pill").textContent="ZENTRIX · DATA UNAVAILABLE";$("feed-pill").className="pill bad";
+    $("feed-label").textContent="ZENTRIX MARKET DATA UNAVAILABLE";
+    $("feed-detail").textContent="No validated candles were returned for "+selectedSymbol()+" "+requested+". No stale or substitute prices are displayed.";
+    const status=$("vela-preview-status");if(status)status.textContent="ZENTRIX · No validated candles for "+selectedSymbol()+" "+requested+".";
+    updateAIContextPill();
+  });
+  zentrixVelaMarketOff=chart.on("market:changed",event=>{
+    const nextTf=timeframeMap[String(event?.timeframe||"")];
+    if(!nextTf||nextTf===activeTf)return;
+    const symbol=selectedSymbol(),prefix=String(event?.symbol||"").split(":")[0].toLowerCase();
+    const provider=providerNames[prefix],result=zentrixVelaBarsCache.get(symbol+"|"+nextTf)?.result;
+    if(!provider||!result?.ok||result.provider!==provider||!Array.isArray(result.closedCandles)||result.closedCandles.length<20){
+      activeTf=nextTf;activeSnapshot=null;activeChartProvider=null;currentBars=[];liveCandle=null;barTimes=[];chartHasData=false;liveChartContext=null;
+      $("chart-price").textContent="—";$("chart-meta").textContent="ZENTRIX · "+tfLabels[nextTf]+" · verified candles unavailable";
+      $("chart-time").textContent="ZENTRIX · DATA UNAVAILABLE";
+      $("feed-pill").textContent="ZENTRIX · DATA UNAVAILABLE";$("feed-pill").className="pill bad";
+      $("feed-label").textContent="ZENTRIX MARKET DATA UNAVAILABLE";
+      $("feed-detail").textContent="No matching, validated "+symbol+" "+nextTf+" snapshot was available. No previous timeframe price or substitute source is displayed.";
+      $("vela-chart-host")?.removeAttribute("data-zentrix-loading");
+      const status=$("vela-preview-status");if(status)status.textContent="ZENTRIX · TIMEFRAME DATA NOT VERIFIED · "+symbol+" · "+nextTf;
+      updateAIContextPill();closeLiveMarketStream(false);
+      console.error("[ZENTRIX native timeframe] Matching validated snapshot unavailable",{symbol,timeframe:nextTf,provider,event});
+      return;
+    }
+    $("vela-chart-host")?.removeAttribute("data-zentrix-loading");
+    activeTf=nextTf;activeChartProvider=result.provider;
+    activeSnapshot=buildMarketDataSnapshot({symbol,timeframe:nextTf,provider:result.provider,providerSymbol:result.providerSymbol,quoteBasis:result.quoteBasis,closedCandles:result.closedCandles,formingCandle:result.formingCandle,rejectedCount:result.rejected||0});
+    currentBars=activeSnapshot.closedCandles;liveCandle=activeSnapshot.formingCandle;barTimes=currentBars.map(bar=>bar.time);
+    chartHasData=currentBars.length>0;liveChartContext=symbol+"|"+nextTf;mtfBarsCache[symbol+":"+nextTf]=currentBars.slice(-180);
+    loadUserDrawings();runLocalAnalysisForActiveChart(false);connectZentrixVelaContextBridge();
+    const drawings=syncZentrixDrawingsToVela();if(!drawings.ok)console.warn("[ZENTRIX native timeframe] Drawing sync pending:",drawings.reason);
+    const price=activeSnapshot.formingCandle?.close??activeSnapshot.latestPrice;
+    $("chart-symbol").textContent=symbol;
+    $("chart-price").textContent=Number.isFinite(Number(price))?Number(price).toLocaleString("en-US",{maximumFractionDigits:6}):"—";
+    $("chart-meta").textContent=tfLabels[nextTf]+" · "+activeSnapshot.barCount+" validated candles";
+    $("chart-time").textContent="ZENTRIX · "+symbol+" · "+nextTf;
+    $("feed-pill").textContent="ZENTRIX · "+(activeSnapshot.isFresh?"FRESH":"STALE");$("feed-pill").className="pill "+(activeSnapshot.isFresh?"good":"warn");
+    $("feed-label").textContent="ZENTRIX VERIFIED MARKET DATA";
+    $("feed-detail").textContent="Validated "+symbol+" reference data · "+activeSnapshot.barCount+" closed candles · freshness checked.";
+    const status=$("vela-preview-status");if(status)status.textContent="ZENTRIX · "+symbol+" · "+nextTf+" · "+activeSnapshot.barCount+" validated candles.";
+    updateAIContextPill();void connectLiveMarketStream();scheduleChatSave();
+  });
+}
+let zentrixVelaStartupPromise=null;
+async function toggleZentrixVelaPreview(force=null){
+  if(zentrixVelaPreviewActive)return {ok:true,alreadyActive:true};
+  if(zentrixVelaStartupPromise)return zentrixVelaStartupPromise;
+  const pending=performZentrixVelaPreviewStartup(force);
+  zentrixVelaStartupPromise=pending;
+  try{return await pending;}
+  finally{if(zentrixVelaStartupPromise===pending)zentrixVelaStartupPromise=null;}
+}
+async function performZentrixVelaPreviewStartup(force = null) {
+  const button=$("vela-preview-toggle"),legacyHost=$("chart"),velaHost=$("vela-chart-host"),status=$("vela-preview-status");
+  const enable=force===null?!zentrixVelaPreviewActive:Boolean(force);
+  if(!button||!legacyHost||!velaHost||!currentSession)return {ok:false,reason:"Authenticated chart workspace is not ready."};
+  if(!enable)return {ok:false,reason:"Vela is the only active chart engine; legacy rendering remains disabled."};
+  if(zentrixVelaPreviewActive)return {ok:true,alreadyActive:true};
+  let symbol=selectedSymbol(),startupTimeframe=activeTf;
+  activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;localMtfAnalysis=null;mtfBarsCache={};pinnedCursor=null;cursorState=null;zentrixVelaCursorState=null;zentrixVelaViewportState=null;updateMtfMatrixUI(null);
+  $("chart-symbol").textContent=symbol;$("chart-price").textContent="—";$("chart-time").textContent="VELA · VERIFYING MARKET DATA";
+  const candidates=resolveZentrixVelaProviderCandidates(symbol);
+  if(!candidates.length){
+    const reason=symbol+" has no verified primary or explicitly mapped fallback provider.";
+    closeLiveMarketStream(false);activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;
+    legacyHost.hidden=true;velaHost.hidden=true;
+    $("chart-symbol").textContent=symbol;$("chart-price").textContent="—";$("chart-meta").textContent="No verified provider mapping";
+    $("chart-time").textContent="VELA · NO VERIFIED MARKET DATA";
+    $("feed-pill").textContent="MARKET DATA UNAVAILABLE";$("feed-pill").className="pill bad";
+    $("feed-label").textContent="NO VERIFIED PROVIDER DATA";$("feed-detail").textContent=reason;
+    if(status){status.hidden=false;status.textContent=reason;}
+    updateAIContextPill();
+    return {ok:false,reason};
   }
-  if (zentrixVelaPreviewActive) return {ok:true,alreadyActive:true};
-  const symbol = selectedSymbol();
-  const spec = resolveBiQuoteSymbol(symbol);
-  if (!spec) {
-    if (status) { status.hidden = false; status.textContent = symbol + " has no verified BiQuote symbol mapping. No other provider will be substituted."; }
-    return {ok:false,reason:"No verified BiQuote mapping for "+symbol};
-  }
-  const tfMap = {"1m":"1","5m":"5","15m":"15","30m":"30","1h":"60","4h":"240","1d":"D"};
-  const timeframe = tfMap[activeTf];
-  if (!timeframe) { if (status) { status.hidden = false; status.textContent = "Unsupported Vela timeframe: " + activeTf; } return {ok:false,reason:"Unsupported timeframe"}; }
-  button.disabled = true;
-  button.textContent = "Loading Vela…";
-  if (status) { status.hidden = true; }
-  try {
-    const { VelaWorkspace } = await import("https://esm.sh/@luxalgo/vela@0.11.7/workspace?bundle");
-    const supported = Object.entries(BIQUOTE_SYMBOLS).map(([ticker,route])=>({ticker,route}));
-    const provider = {
-      async listSymbols() {
-        return supported.map(({ticker,route})=>({
-          ticker:"biquote:"+route.symbol,
-          description:route.quoteBasis||ticker
-        }));
-      },
-      async getBars(ticker, velaTimeframe, range = {}) {
-        const raw=String(ticker||"");
-        const parts=raw.split(":");
-        const providerName=(parts[0]||"").toLowerCase();
-        const providerSymbol=(parts.slice(1).join(":")||"").toUpperCase();
-        if(providerName!=="biquote")throw new Error("Vela refused non-BiQuote data source: "+raw);
-        const match=supported.find(({route})=>route.symbol===providerSymbol);
-        if(!match)throw new Error("Vela refused an unmapped BiQuote symbol: "+raw);
-        const intervalMap={"1":"1m","5":"5m","15":"15m","30":"30m","30m":"30m","60":"1h","240":"4h","D":"1d","1D":"1d"};
-        const interval=intervalMap[String(velaTimeframe)];
-        if(!interval)throw new Error("Unsupported BiQuote timeframe: "+String(velaTimeframe));
-        const requestedLimit=Math.max(20,Math.min(1000,Number(range.limit)||500));
-        const result=await fetchBiQuoteCandles(match.ticker,interval,requestedLimit);
-        if(!result?.ok)throw new Error(result?.error||"BiQuote returned no validated candles.");
-        const rows=[...(result.closedCandles||[]),...(result.formingCandle?[result.formingCandle]:[])];
-        const unique=new Map();
-        for(const bar of rows){
-          const row={time:Number(bar.time)*1000,open:Number(bar.open),high:Number(bar.high),low:Number(bar.low),close:Number(bar.close),
-            ...(Number.isFinite(bar.volume)?{volume:bar.volume}:{})};
-          if((!Number.isFinite(range.from)||row.time>=range.from)&&(!Number.isFinite(range.to)||row.time<=range.to))unique.set(row.time,row);
-        }
-        const bars=[...unique.values()].sort((a,b)=>a.time-b.time);
-        if(!bars.length)throw new Error("BiQuote returned no candles in the requested Vela range.");
-        zentrixVelaBarsCache.set(match.ticker+"|"+interval,{result,storedAt:Date.now()});
-        activeChartProvider="BiQuote";
-        if(zentrixVelaPreviewActive && match.ticker===selectedSymbol() && interval===activeTf){
-          activeSnapshot=buildMarketDataSnapshot({symbol:match.ticker,timeframe:interval,provider:"BiQuote",providerSymbol:match.route.symbol,quoteBasis:match.route.quoteBasis,closedCandles:result.closedCandles,formingCandle:result.formingCandle,rejectedCount:result.rejected||0});
-          currentBars=activeSnapshot.closedCandles;
-          liveCandle=activeSnapshot.formingCandle;
-          mtfBarsCache[match.ticker+":"+interval]=currentBars.slice(-180);
-          runLocalAnalysisForActiveChart(false);
-          const price=activeSnapshot.formingCandle?.close??activeSnapshot.latestPrice;
-          if(Number.isFinite(Number(price)))$("chart-price").textContent=Number(price).toLocaleString("en-US",{maximumFractionDigits:6});
-          $("chart-symbol").textContent=match.ticker+" · "+match.route.symbol;
-          $("chart-meta").textContent=tfLabels[interval]+" · BiQuote · "+activeSnapshot.barCount+" closed candles";
-          $("chart-time").textContent="BIQUOTE · "+new Date().toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST";
-          $("feed-pill").textContent="BIQUOTE · LIVE POLLING";
-          $("feed-pill").className="pill good";
-          $("feed-label").textContent="BIQUOTE DATA CONNECTED";
-          updateAIContextPill();
-        }
-        return bars;
-      }
-    };
-    velaHost.replaceChildren();
-    velaHost.hidden = false;
-    zentrixVelaPreview = new VelaWorkspace("#vela-chart-host", {
-      layout:false, symbol:"biquote:"+spec.symbol, timeframe, bars:500, live:true,
-      theme:"dark", persist:false, providers:{biquote:()=>provider}
+  const tfMap={"1m":"1","5m":"5","15m":"15","30m":"30m","1h":"60","4h":"240","1d":"D"};
+  const timeframe=tfMap[activeTf];
+  if(!timeframe){const reason="Unsupported Vela timeframe: "+activeTf;if(status)status.textContent=reason;return {ok:false,reason};}
+  button.disabled=true;button.textContent="Loading Vela…";if(status)status.hidden=true;
+  if(marketDataChannel){supabase.removeChannel(marketDataChannel);marketDataChannel=null;}
+  pendingRealtimeRow=null;
+  try{
+    const {VelaWorkspace}=await import("https://esm.sh/@luxalgo/vela@0.11.7/workspace?bundle");
+    velaHost.replaceChildren();velaHost.hidden=false;
+    zentrixVelaPreview=new VelaWorkspace("#vela-chart-host",{
+      layout:false,symbol:candidates[0].key+":"+candidates[0].providerSymbol,timeframe,bars:500,live:true,
+      theme:"dark",timezone:"Asia/Kolkata",timeframes:["1m","5m","15m","30m","1h","4h","1d"],
+      topbar:{left:["timeframes","style","undo-redo"]},symbolMenuFromKey:false,
+      persist:false,providers:createZentrixVelaProviders()
     });
     await zentrixVelaPreview.chart.ready();
-    try { zentrixVelaPreview.chart.renderer?.set?.("attribution", false); } catch (attributionError) { console.warn("[ZENTRIX chart attribution] using built-in mark:", attributionError); }
-    await zentrixVelaPreview.chart.historyComplete();
-    const loaded=zentrixVelaBarsCache.get(symbol+"|"+activeTf);
-    if(!loaded?.result?.closedCandles?.length)throw new Error("Vela workspace initialized, but no validated BiQuote candle history was received.");
-    activeSnapshot=buildMarketDataSnapshot({symbol,timeframe:activeTf,provider:"BiQuote",providerSymbol:spec.symbol,quoteBasis:spec.quoteBasis,closedCandles:loaded.result.closedCandles,formingCandle:loaded.result.formingCandle,rejectedCount:loaded.result.rejected||0});
-    currentBars=activeSnapshot.closedCandles;
-    liveCandle=activeSnapshot.formingCandle;
+    try{
+      const renderer=zentrixVelaPreview.chart.renderer;
+      if(renderer?.supports?.("countdown"))renderer.set("countdown",true);
+      if(renderer?.supports?.("priceLabel"))renderer.set("priceLabel",true);
+      // Vela's own corrected clock drives its price-axis countdown. Do not run
+      // the legacy chart timer against a hidden, unrelated candle series.
+      // Keep Vela's required chart-library attribution visible; provider labels are branded separately.
+    }catch(error){console.warn("[ZENTRIX Vela native chart settings]",error);}
+    bindZentrixVelaNativeMarketEvents();
+    // A user can change the market/timeframe while Vela is still starting.
+    // The change handler intentionally joins the in-flight startup promise; therefore
+    // startup itself must recover from a failed stale request and retry the latest
+    // selection instead of leaving the selector and chart on different instruments.
+    let selected=null,lastStartupError=null;
+    for(let attempt=0;attempt<6;attempt++){
+      const requestedSymbol=symbol,requestedTimeframe=startupTimeframe;
+      try{
+        selected=await loadZentrixVelaMarket(zentrixVelaPreview.chart,requestedSymbol,requestedTimeframe);
+        lastStartupError=null;
+      }catch(error){
+        lastStartupError=error;
+        const latestSymbol=selectedSymbol(),latestTimeframe=activeTf;
+        if(latestSymbol===requestedSymbol&&latestTimeframe===requestedTimeframe)throw error;
+        symbol=latestSymbol;startupTimeframe=latestTimeframe;
+        console.warn("[ZENTRIX Vela startup] Retrying latest user selection after superseded request failed.",{
+          failedSymbol:requestedSymbol,failedTimeframe:requestedTimeframe,
+          selectedSymbol:symbol,selectedTimeframe:startupTimeframe,
+          error:error?.message||String(error)
+        });
+        continue;
+      }
+      const latestSymbol=selectedSymbol(),latestTimeframe=activeTf;
+      if(latestSymbol===requestedSymbol&&latestTimeframe===requestedTimeframe)break;
+      symbol=latestSymbol;startupTimeframe=latestTimeframe;selected=null;
+    }
+    if(!selected)throw lastStartupError||new Error("Market or timeframe kept changing during Vela startup; the chart was not marked ready.");
+    if(symbol!==selectedSymbol()||startupTimeframe!==activeTf)throw new Error("Market or timeframe kept changing during Vela startup; the chart was not marked ready.");
+    const result=selected.cached.result;
+    activeChartProvider=result.provider;
+    activeSnapshot=buildMarketDataSnapshot({symbol,timeframe:activeTf,provider:result.provider,providerSymbol:result.providerSymbol,quoteBasis:result.quoteBasis,closedCandles:result.closedCandles,formingCandle:result.formingCandle,rejectedCount:result.rejected||0});
+    currentBars=activeSnapshot.closedCandles;liveCandle=activeSnapshot.formingCandle;barTimes=currentBars.map(bar=>bar.time);chartHasData=Boolean(currentBars.length);liveChartContext=symbol+"|"+activeTf;
     mtfBarsCache[symbol+":"+activeTf]=currentBars.slice(-180);
-    zentrixVelaPreviewActive = true;
+    zentrixVelaPreviewActive=true;
+    subscribeMarketData();
     runLocalAnalysisForActiveChart(false);
     connectZentrixVelaContextBridge();
-    const drawingBridgeResult = syncZentrixDrawingsToVela();
-    if (!drawingBridgeResult.ok) throw new Error(drawingBridgeResult.reason || "ZENTRIX drawing bridge did not initialize.");
-    legacyHost.hidden = true;
-    $("multi-chart-grid")?.classList.add("hidden");
+    const drawings=syncZentrixDrawingsToVela();
+    if(!drawings.ok)throw new Error(drawings.reason||"ZENTRIX drawing bridge did not initialize.");
+    legacyHost.hidden=true;$("multi-chart-grid")?.classList.add("hidden");
     document.querySelector(".chart-panel")?.classList.add("vela-active");
-    $("chart-time").textContent="BIQUOTE · "+symbol+" · "+activeTf;
-    $("chart-meta").textContent="BiQuote · "+loaded.result.closedCandles.length+" validated candles";
-    $("feed-pill").textContent="BIQUOTE DATA · VELA CHART";
-    $("feed-pill").className="pill good";
-    $("feed-label").textContent="BIQUOTE DATA CONNECTED";
-    $("feed-detail").textContent="BiQuote supplies market candles; Vela is the only chart renderer. Vela polls getBars for live updates. Quote basis and source timestamps remain provider-dependent.";
+    $("workspace")?.classList.add("vela-active");
+    $("chart-symbol").textContent=symbol;
+    $("chart-price").textContent=Number(activeSnapshot.formingCandle?.close??activeSnapshot.latestPrice).toLocaleString("en-US",{maximumFractionDigits:6});
+    $("chart-meta").textContent="ZENTRIX · "+tfLabels[activeTf]+" · "+activeSnapshot.barCount+" validated candles";
+    $("chart-time").textContent="ZENTRIX · "+symbol+" · "+activeTf;
+    $("feed-pill").textContent="ZENTRIX · "+(activeSnapshot.isFresh?"FRESH":"STALE");
+    $("feed-pill").className="pill "+(activeSnapshot.isFresh?"good":"warn");
+    $("feed-label").textContent="ZENTRIX VERIFIED MARKET DATA";
+    $("feed-detail").textContent="Validated market reference. Freshness and source integrity are checked internally."+(selected.failures?.length?" Provider fallback diagnostics are available in the internal audit.":"");
     setZentrixVelaPreviewControls(false);
-    button.setAttribute("aria-pressed","true");
-    button.textContent = "Vela active";
-    button.hidden = true;
-    if (status) { status.hidden=false; status.textContent = "VELA ONLY · BiQuote data · "+symbol+" · "+activeTf+". Legacy chart, Binance and SiftingIO are not active."; }
-    return {ok:true,symbol,timeframe,provider:"BiQuote",bars:loaded.result.closedCandles.length};
-  } catch (error) {
-    zentrixVelaPreviewActive = false;
-    zentrixVelaCrosshairOff?.(); zentrixVelaCrosshairOff = null;
-    zentrixVelaViewportOff?.(); zentrixVelaViewportOff = null;
-    try { zentrixVelaPreview?.destroy?.(); } catch (_) {}
-    zentrixVelaPreview = null;
-    velaHost.hidden = false;
-    legacyHost.hidden = true;
-    $("multi-chart-grid")?.classList.add("hidden");
+    button.setAttribute("aria-pressed","true");button.textContent="Vela active";button.hidden=true;
+    const routeDiagnostics=selected.failures?.length?" · Primary provider diagnostics: "+selected.failures.join(" | "):"";
+    if(status){status.hidden=false;status.textContent="ZENTRIX · "+symbol+" · "+activeTf+" · "+activeSnapshot.barCount+" validated candles."+ (selected.failures?.length?" · internal source fallback was used":"");}
+    updateAIContextPill();
+    void connectLiveMarketStream();
+    return {ok:true,symbol,timeframe:activeTf,provider:result.provider,role:selected.role,bars:activeSnapshot.barCount};
+  }catch(error){
+    zentrixVelaPreviewActive=false;closeLiveMarketStream(false);activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;zentrixVelaCrosshairOff?.();zentrixVelaCrosshairOff=null;zentrixVelaViewportOff?.();zentrixVelaViewportOff=null;
+    try{zentrixVelaPreview?.destroy?.();}catch(_){}
+    zentrixVelaPreview=null;velaHost.hidden=true;legacyHost.hidden=true;
     document.querySelector(".chart-panel")?.classList.remove("vela-active");
-    $("chart-time").textContent="VELA STARTUP BLOCKED · NO VERIFIED CANDLES";
-    $("feed-pill").textContent="BIQUOTE DATA UNAVAILABLE";
-    $("feed-pill").className="pill bad";
+    $("chart-price").textContent="—";$("chart-time").textContent="VELA STARTUP BLOCKED · NO VERIFIED CANDLES";
+    $("feed-pill").textContent="MARKET DATA UNAVAILABLE";$("feed-pill").className="pill bad";
     $("feed-label").textContent="CHART DATA NOT CONNECTED";
-    $("feed-detail").textContent="Vela is retained as the only chart engine. BiQuote did not provide validated candles; no Binance/SiftingIO fallback is enabled.";
-    if (status) { status.hidden = false; status.textContent = "VELA STARTUP BLOCKED · " + (error?.message || String(error)) + " · No alternate feed was substituted."; }
+    $("feed-detail").textContent="No configured provider returned validated candles. No alternate instrument, quote basis or stale snapshot was silently substituted.";
+    if(status){status.hidden=false;status.textContent="VELA STARTUP BLOCKED · "+(error?.message||String(error));}
     console.error("[ZENTRIX Vela startup failed]",error);
     return {ok:false,reason:error?.message||String(error)};
-  } finally {
-    button.disabled = false;
-    if (!zentrixVelaPreviewActive) button.textContent = "Vela active";
-  }
+  }finally{button.disabled=false;if(!zentrixVelaPreviewActive)button.textContent="Vela active";}
 }
 $("vela-preview-toggle")?.addEventListener("click", () => void toggleZentrixVelaPreview());

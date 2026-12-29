@@ -50,32 +50,13 @@ Deno.serve(async (req: Request) => {
       return reply({ ok: true, market_state: "closed", reason: weekendClosed ? "Outside the normal weekday XAU/USD session window." : "A USD market holiday is listed for today.", scanned_at: now.toISOString() });
     }
 
-    const syncResponse = await fetch(url + "/functions/v1/zentrix-price-sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-zentrix-cron-token": supplied },
-      body: JSON.stringify({ symbol: "XAUUSD", timeframe: "1m" }),
-      signal: AbortSignal.timeout(25_000),
-    });
-    const sync = await syncResponse.json();
-    if (!syncResponse.ok || sync?.ok === false) return reply({ ok: false, stage: "price_sync", status: syncResponse.status, detail: sync }, 502);
-
-    const analysisResponse = await fetch(url + "/functions/v1/zentrix-analyze", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-zentrix-cron-token": supplied },
-      body: JSON.stringify({ symbol: "XAUUSD", mode: "market", prompt: "Scheduled background XAUUSD structure scan. Use only verified fresh data. Do not place trades." }),
-      signal: AbortSignal.timeout(30_000),
-    });
-    const analysis = await analysisResponse.json();
-    if (!analysisResponse.ok) return reply({ ok: false, stage: "analysis", status: analysisResponse.status, detail: analysis }, 502);
-
     return reply({
-      ok: true, market_state: "open", scanned_at: now.toISOString(),
-      price_sync: sync,
-      analysis: {
-        decision: analysis.decision, grade: analysis.grade, data_quality: analysis.data_quality,
-        score: analysis.score, ai_status: analysis.ai_status, reason: analysis.detail?.reason ?? null,
-      },
+      ok: true,
+      market_state: "scan_paused",
+      scanned_at: now.toISOString(),
+      reason: "Background market scans are paused until they can consume the same validated BiQuote snapshot used by Vela. No legacy price-sync or alternate market-data provider was queried."
     });
+
   } catch (error) {
     console.error("Zentrix cloud scan failed", error);
     return reply({ ok: false, error: "Cloud scan failed safely" }, 500);

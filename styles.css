@@ -1265,3 +1265,16 @@ body{--z-spot-x:50%;--z-spot-y:22%}body::before{will-change:transform,opacity;an
 #vela-preview-status{display:none!important}
 
 .vela-attribution-link{font:8px 'DM Mono',monospace;color:#687b6d;text-decoration:none;opacity:.72;margin-left:8px;white-space:nowrap}.vela-attribution-link:hover{color:#9abda2;opacity:1}
+
+/* Vela is the single source of timeframe controls while the primary chart is active. */
+#workspace.vela-active .terminal-toolbar .timeframes{display:none!important}
+
+/* Keep the Vela surface intentional while its native market loader clears and repaints. */
+#vela-chart-host{position:relative}
+#vela-chart-host[data-zentrix-loading="true"]::after{
+ content:"ZENTRIX · LOADING VERIFIED MARKET DATA";
+ position:absolute;inset:0;z-index:20;display:grid;place-items:center;
+ padding:24px;text-align:center;background:#050805;
+ color:#b9d7bd;font:600 11px 'DM Mono',monospace;letter-spacing:.08em;
+ pointer-events:none;
+}
