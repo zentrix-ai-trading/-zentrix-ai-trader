@@ -648,7 +648,7 @@ async function connectLiveMarketStream(){
   if(!currentSession||document.visibilityState==="hidden"||liveStreamBlocked||(zentrixVelaRequired&&(!zentrixVelaPreviewActive||!activeChartProvider)))return;
   const symbol=selectedSymbol();
   const route=resolveProviderRoute(symbol);
-  if(symbol==="NASDAQ"&&!route?.biQuoteSymbol){closeLiveMarketStream(false);activeChartProvider="BiQuote";$("feed-pill").textContent="BIQUOTE · UNSUPPORTED";$("feed-pill").className="pill warn";$("feed-label").textContent="NASDAQ COMPOSITE NOT MAPPED";$("feed-detail").textContent="No verified BiQuote Nasdaq Composite symbol. USTEC is Nasdaq-100, not Nasdaq Composite. SiftingIO is not used as a fallback.";return;}
+  if(symbol==="NASDAQ"&&!route?.biQuoteSymbol){closeLiveMarketStream(false);activeChartProvider="BiQuote";$("feed-pill").textContent="BIQUOTE · UNSUPPORTED";$("feed-pill").className="pill warn";$("feed-label").textContent="NASDAQ COMPOSITE NOT MAPPED";$("feed-detail").textContent="No verified BiQuote Nasdaq Composite symbol. USTEC is Nasdaq-100, not Nasdaq Composite. No alternate data provider is used.";return;}
   if(activeChartProvider==="BiQuote"&&resolveBiQuoteSymbol(symbol)){
     // The selected Vela provider may be an explicitly labelled fallback, not only the route's primary.
     const biSpec=resolveBiQuoteSymbol(symbol);
