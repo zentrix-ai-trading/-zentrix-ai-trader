@@ -241,9 +241,9 @@ let zentrixVelaViewportOff = null;
 let zentrixVelaSyncQueued = false;
 
 function buildConversationChartContext(symbol){
- const mcSnap=multiChart?.isActive()?multiChart.getActiveSnapshot():null;
- const targetSymbol=mcSnap?.symbol||symbol;
- const targetTf=mcSnap?.timeframe||activeTf;
+ const mcSnap=!zentrixVelaRequired&&multiChart?.isActive()?multiChart.getActiveSnapshot():null;
+ const targetSymbol=zentrixVelaRequired?selectedSymbol():(mcSnap?.symbol||symbol);
+ const targetTf=zentrixVelaRequired?activeTf:(mcSnap?.timeframe||activeTf);
  const targetRoute=resolveProviderRoute(targetSymbol);
  const velaEntryRaw=zentrixVelaPreviewActive?zentrixVelaBarsCache.get(targetSymbol+"|"+targetTf):null;
  const velaEntry=velaEntryRaw?.result?.provider===activeChartProvider?velaEntryRaw:null;
@@ -257,37 +257,43 @@ function buildConversationChartContext(symbol){
   providerSymbol:velaProviderSymbol,quoteBasis:velaQuoteBasis,
   closedCandles:velaEntry.result.closedCandles||[],formingCandle:velaEntry.result.formingCandle||null
  }):null;
- const snap=mcSnap?.snapshot
-  ||(zentrixVelaPreviewActive?(velaSnapshot||buildMarketDataSnapshot({
-   symbol:targetSymbol,timeframe:targetTf,provider:velaProvider,
-   providerSymbol:velaProviderSymbol,quoteBasis:velaQuoteBasis,
-   closedCandles:[],formingCandle:null
-  })):null)
-  ||(activeSnapshot&&activeSnapshot.symbol===targetSymbol&&activeSnapshot.timeframe===targetTf?activeSnapshot:null)
-  ||buildMarketDataSnapshot({
-   symbol:targetSymbol,timeframe:targetTf,provider:activeChartProvider,
-   providerSymbol:targetRoute?.providerSymbols?.[activeChartProvider==="Binance"?"binance":"siftingio"]||targetSymbol,
-   quoteBasis:targetRoute?.quoteBasis||null,
-   closedCandles:currentBars.filter(b=>b.closed!==false),formingCandle:liveCandle
-  });
+ const snap=zentrixVelaRequired
+  ?(velaSnapshot||buildMarketDataSnapshot({
+    symbol:targetSymbol,timeframe:targetTf,provider:velaProvider,
+    providerSymbol:velaProviderSymbol,quoteBasis:velaQuoteBasis,
+    closedCandles:[],formingCandle:null
+   }))
+  :(mcSnap?.snapshot
+    ||(zentrixVelaPreviewActive?(velaSnapshot||buildMarketDataSnapshot({
+      symbol:targetSymbol,timeframe:targetTf,provider:velaProvider,
+      providerSymbol:velaProviderSymbol,quoteBasis:velaQuoteBasis,
+      closedCandles:[],formingCandle:null
+    })):null)
+    ||(activeSnapshot&&activeSnapshot.symbol===targetSymbol&&activeSnapshot.timeframe===targetTf?activeSnapshot:null)
+    ||buildMarketDataSnapshot({
+      symbol:targetSymbol,timeframe:targetTf,provider:activeChartProvider,
+      providerSymbol:targetRoute?.providerSymbols?.[activeChartProvider==="Binance"?"binance":"siftingio"]||targetSymbol,
+      quoteBasis:targetRoute?.quoteBasis||null,
+      closedCandles:currentBars.filter(b=>b.closed!==false),formingCandle:liveCandle
+    }));
  const finite=(v)=>typeof v==="number"&&Number.isFinite(v)?v:null;
  const text=(v,max=120)=>typeof v==="string"?v.slice(0,max):null;
  let viewport=null;
  try{
-  const vis=zentrixVelaPreviewActive&&zentrixVelaViewportState?{from:zentrixVelaViewportState.from,to:zentrixVelaViewportState.to}:mcSnap?.visibleRange||(chart?.timeScale?.().getVisibleRange?.());
-  const visBars=mcSnap?.bars||snap.chartCandles||[];
+  const vis=zentrixVelaRequired?(zentrixVelaPreviewActive&&zentrixVelaViewportState?{from:zentrixVelaViewportState.from,to:zentrixVelaViewportState.to}:null):(zentrixVelaPreviewActive&&zentrixVelaViewportState?{from:zentrixVelaViewportState.from,to:zentrixVelaViewportState.to}:mcSnap?.visibleRange||(chart?.timeScale?.().getVisibleRange?.()));
+  const visBars=zentrixVelaRequired?(snap.chartCandles||[]):(mcSnap?.bars||snap.chartCandles||[]);
   if(vis&&Array.isArray(visBars)&&visBars.length){
    const inside=visBars.filter(b=>b.time>=Number(vis.from)&&b.time<=Number(vis.to));
    viewport={from:finite(Number(vis.from)),to:finite(Number(vis.to)),visible_bars:inside.length,visible_high:inside.length?Math.max(...inside.map(b=>b.high)):null,visible_low:inside.length?Math.min(...inside.map(b=>b.low)):null};
   }
  }catch(_){}
- const activeCursor=zentrixVelaPreviewActive?(pinnedCursor||zentrixVelaCursorState||cursorState||mcSnap?.cursor||null):(pinnedCursor||cursorState||mcSnap?.cursor||null);
+ const activeCursor=zentrixVelaRequired?(pinnedCursor||zentrixVelaCursorState||null):(zentrixVelaPreviewActive?(pinnedCursor||zentrixVelaCursorState||cursorState||mcSnap?.cursor||null):(pinnedCursor||cursorState||mcSnap?.cursor||null));
  const cursorContext=activeCursor?{pinned:Boolean(pinnedCursor),symbol:text(activeCursor.symbol||targetSymbol,30),timeframe:text(activeCursor.timeframe||targetTf,10),price:finite(activeCursor.price),time:finite(activeCursor.time),time_ist:activeCursor.time?kolkataDate(activeCursor.time,true)+" IST":null,candle:activeCursor.candle?{open:finite(activeCursor.candle.open),high:finite(activeCursor.candle.high),low:finite(activeCursor.candle.low),close:finite(activeCursor.candle.close)}:null}:null;
  return buildCompactAIContext(snap,{
-  layoutMode:multiChart?.isActive()?"four_chart":"single_chart",
-  multiChartPanels:multiChart?.isActive()?multiChart.getAllSnapshots():null,
+  layoutMode:zentrixVelaRequired?"single_chart":(multiChart?.isActive()?"four_chart":"single_chart"),
+  multiChartPanels:zentrixVelaRequired?null:(multiChart?.isActive()?multiChart.getAllSnapshots():null),
   activeAnalysis:localMtfAnalysis?.symbol===targetSymbol?localMtfAnalysis:null,
-  serverAnalysis:latestAnalysis?.symbol===targetSymbol?latestAnalysis:null,
+  serverAnalysis:!zentrixVelaRequired&&latestAnalysis?.symbol===targetSymbol?latestAnalysis:null,
   viewport,
   cursor:cursorContext,
   userDrawings,
