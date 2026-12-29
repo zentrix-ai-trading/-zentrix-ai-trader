@@ -1263,3 +1263,5 @@ body{--z-spot-x:50%;--z-spot-y:22%}body::before{will-change:transform,opacity;an
 
 /* ZENTRIX owns the workspace presentation; Vela remains an embedded chart engine. */
 #vela-preview-status{display:none!important}
+
+.vela-attribution-link{font:8px 'DM Mono',monospace;color:#687b6d;text-decoration:none;opacity:.72;margin-left:8px;white-space:nowrap}.vela-attribution-link:hover{color:#9abda2;opacity:1}
