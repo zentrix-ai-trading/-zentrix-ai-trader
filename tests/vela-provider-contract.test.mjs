@@ -164,8 +164,9 @@ test("actual Vela adapters expose bare tickers and preserve provider-specific hi
   assert.equal(selected.provider,"SiftingIO");
   assert.equal(selected.role,"primary");
   assert.equal(setMarketCalls[0].timeframe,"1");
-  await context.loadZentrixVelaMarket(chart,"XAUUSD","30m");
-  assert.equal(setMarketCalls[1].timeframe,"30m");
+  const timeframeMap=[["5m","5"],["15m","15"],["30m","30m"],["1h","60"],["4h","240"],["1d","D"]];
+  for(const [appTf] of timeframeMap)await context.loadZentrixVelaMarket(chart,"XAUUSD",appTf);
+  assert.deepEqual(setMarketCalls.slice(1).map(call=>call.timeframe),timeframeMap.map(([,velaTf])=>velaTf));
   await assert.rejects(()=>providers.siftingio().getBars("biquote:XAUUSD","1",{}),/provider namespace mismatch/);
 });
 
@@ -191,6 +192,8 @@ test("Vela explicitly falls back to BiQuote only after SiftingIO history fails",
 
 test("Vela keeps crypto on Binance first and never invents a Nasdaq Composite mapping",()=>{
   const {context}=makeVelaAdapterHarness();
+  const supported=["XAUUSD","XAGUSD","EURUSD","GBPUSD","BTCUSD","ETHUSD","NVDA","US100"];
+  for(const symbol of supported)assert.ok(context.resolveZentrixVelaProviderCandidates(symbol).length>0,symbol+" must have a verified Vela provider route");
   const crypto=Array.from(context.resolveZentrixVelaProviderCandidates("BTCUSD"),item=>[item.provider,item.providerSymbol,item.role]);
   assert.deepEqual(crypto,[["Binance","BTCUSDT","primary"],["BiQuote","BTCUSD","explicit fallback"]]);
   assert.deepEqual(Array.from(context.resolveZentrixVelaProviderCandidates("US100"),item=>[item.provider,item.providerSymbol,item.role]),[["BiQuote","USTEC","explicit fallback"]]);
