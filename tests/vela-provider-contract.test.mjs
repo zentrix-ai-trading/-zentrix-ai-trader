@@ -5,7 +5,6 @@ import { resolveProviderRoute, PROVIDER_ADAPTER_STATUS } from "../provider-route
 import { resolveBiQuoteSymbol } from "../biquote-adapter.js";
 
 const app=readFileSync(new URL("../app.js",import.meta.url),"utf8");
-
 const supported=["XAUUSD","XAGUSD","EURUSD","GBPUSD","BTCUSD","ETHUSD","NVDA","US100"];
 
 test("BiQuote is the only enabled market-data provider",()=>{
@@ -34,31 +33,27 @@ test("Vela provider registry exposes only the BiQuote adapter",()=>{
   assert.match(app,/return \{biquote:\(\)=>\(\{/);
   assert.match(app,/provider:"BiQuote",internal:mapped\.internal,timeframe:interval,onBar/);
   assert.match(app,/only BiQuote is enabled/);
-  assert.doesNotMatch(app,/return \{siftingio:/);
-  assert.doesNotMatch(app,/return \{[^\n]*binance:/);
+  const adapter=app.slice(app.indexOf("function createZentrixVelaProviders()"),app.indexOf("async function loadZentrixVelaMarket"));
+  assert.doesNotMatch(adapter,/SiftingIO|siftingio|Binance|binance/);
 });
 
-test("Vela candidate selection cannot select SiftingIO or Binance",()=>{
+test("Vela candidate selection cannot select another provider",()=>{
   assert.match(app,/route\.primaryProvider!=="BiQuote"/);
   assert.match(app,/return \[\{key:"biquote",provider:"BiQuote"/);
-  assert.doesNotMatch(app,/if\(primary==="SiftingIO"\)add/);
-  assert.doesNotMatch(app,/if\(primary==="Binance"\)add/);
+  assert.doesNotMatch(app,/SiftingIO|siftingio|Binance|binance/);
 });
 
 test("Vela history requests use BiQuote only and cache validated candles",()=>{
   assert.match(app,/if\(provider!=="BiQuote"\)throw new Error\("BiQuote is the only enabled ZENTRIX market-data provider/);
   assert.match(app,/const result=await fetchBiQuoteCandles\(mapped\.internal,interval,limit\)/);
   assert.match(app,/zentrixVelaBarsCache\.set\(mapped\.internal\+"\|"\+interval/);
-  const velaAdapter=app.slice(app.indexOf("function createZentrixVelaProviders()"),app.indexOf("async function loadZentrixVelaMarket"));
-  assert.doesNotMatch(velaAdapter,/SiftingIO|siftingio|Binance|binance/);
 });
 
 test("live stream connection is BiQuote SignalR only",()=>{
-  assert.match(app,/if\(activeChartProvider!=="BiQuote"\)\{closeLiveMarketStream\(false\);return;\}/);
   assert.match(app,/connectBiQuoteSignalR\(\[biQuoteSymbol\]/);
+  assert.match(app,/if\(activeChartProvider!=="BiQuote"\)\{closeLiveMarketStream\(false\);return;\}/);
   assert.match(app,/provider:tick\.provider\|\|"BiQuote"/);
-  assert.match(app,/function restoreLiveStreamStatus\(\)\{[\s\S]*?BIQUOTE SIGNALR · WAITING FOR FIRST TICK/);
-  assert.doesNotMatch(app,/SIFTINGIO STREAM · WAITING FOR FIRST TICK/);
+  assert.match(app,/BIQUOTE SIGNALR · WAITING FOR FIRST TICK/);
 });
 
 test("Vela startup rejects missing history and retries only a superseded selection",()=>{
@@ -68,12 +63,11 @@ test("Vela startup rejects missing history and retries only a superseded selecti
   assert.match(app,/for\(let attempt=0;attempt<6;attempt\+\+\)/);
   assert.match(app,/Retrying latest user selection after superseded request failed/);
   assert.match(app,/if\(!selected\)throw lastStartupError/);
-  assert.match(app,/legacy chart fallback is disabled/);
+  assert.match(app,/Legacy chart provider mode is disabled/);
 });
 
-test("legacy non-Vela provider paths cannot start while Vela is required",()=>{
-  assert.match(app,/let zentrixVelaRequired = true/);
-  assert.match(app,/if\(zentrixVelaRequired\)\{/);
-  assert.match(app,/if\(zentrixVelaRequired\)return/);
-  assert.match(app,/if\(activeChartProvider!=="BiQuote"\)\{closeLiveMarketStream\(false\);return;\}/);
+test("legacy market-data functions cannot activate another provider",()=>{
+  assert.match(app,/async function loadChart\(\)\{[\s\S]*?if\(!zentrixVelaRequired\)throw new Error/);
+  assert.match(app,/async function syncMarket\([\s\S]*?if\(!zentrixVelaRequired\)return null/);
+  assert.doesNotMatch(app,/SiftingIO|siftingio|Binance|binance|zentrix-price-sync|zentrix-live-stream/);
 });
