@@ -3437,6 +3437,7 @@ function bindZentrixVelaNativeMarketEvents(){
   zentrixVelaLoadStartOff=chart.on("load:start",event=>{
     const requested=timeframeMap[String(event?.timeframe||"")];
     if(!requested||requested===activeTf)return;
+    $("vela-chart-host")?.setAttribute("data-zentrix-loading","true");
     activeSnapshot=null;activeChartProvider=null;currentBars=[];liveCandle=null;barTimes=[];chartHasData=false;liveChartContext=null;
     $("chart-price").textContent="—";$("chart-meta").textContent="ZENTRIX · Loading "+requested+" history…";
     $("feed-pill").textContent="ZENTRIX · LOADING";$("feed-pill").className="pill warn";
@@ -3467,11 +3468,13 @@ function bindZentrixVelaNativeMarketEvents(){
       $("feed-pill").textContent="ZENTRIX · DATA UNAVAILABLE";$("feed-pill").className="pill bad";
       $("feed-label").textContent="ZENTRIX MARKET DATA UNAVAILABLE";
       $("feed-detail").textContent="No matching, validated "+symbol+" "+nextTf+" snapshot was available. No previous timeframe price or substitute source is displayed.";
+      $("vela-chart-host")?.removeAttribute("data-zentrix-loading");
       const status=$("vela-preview-status");if(status)status.textContent="ZENTRIX · TIMEFRAME DATA NOT VERIFIED · "+symbol+" · "+nextTf;
       updateAIContextPill();closeLiveMarketStream(false);
       console.error("[ZENTRIX native timeframe] Matching validated snapshot unavailable",{symbol,timeframe:nextTf,provider,event});
       return;
     }
+    $("vela-chart-host")?.removeAttribute("data-zentrix-loading");
     activeTf=nextTf;activeChartProvider=result.provider;
     activeSnapshot=buildMarketDataSnapshot({symbol,timeframe:nextTf,provider:result.provider,providerSymbol:result.providerSymbol,quoteBasis:result.quoteBasis,closedCandles:result.closedCandles,formingCandle:result.formingCandle,rejectedCount:result.rejected||0});
     currentBars=activeSnapshot.closedCandles;liveCandle=activeSnapshot.formingCandle;barTimes=currentBars.map(bar=>bar.time);
