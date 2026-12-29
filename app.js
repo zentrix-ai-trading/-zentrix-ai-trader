@@ -1393,87 +1393,34 @@ function restoreLiveStreamStatus(){
   return true;
 }
 async function loadFeedStatus(){
-  const route=resolveProviderRoute(selectedSymbol());
+  const symbol=selectedSymbol(),route=resolveProviderRoute(symbol);
   if(zentrixVelaRequired&&!zentrixVelaPreviewActive){
     $("feed-pill").textContent="MARKET DATA UNAVAILABLE";$("feed-pill").className="pill bad";
     $("feed-label").textContent="VELA STARTUP REQUIRED";
-    $("feed-detail").textContent="The Vela chart has not completed verified startup. Legacy provider status is not shown as the active chart feed.";
+    $("feed-detail").textContent="Vela has not completed verified startup. No provider is reported as connected.";
     return;
   }
-  if(!activeChartProvider){
-    $("feed-pill").textContent="MARKET DATA UNAVAILABLE";$("feed-pill").className="pill bad";
-    $("feed-label").textContent="NO VERIFIED PROVIDER DATA";
-    $("feed-detail").textContent="No provider snapshot is active for the selected chart. The previous chart has been hidden until a verified provider response is loaded.";
+  if(symbol==="NASDAQ"||!route?.biQuoteSymbol){
+    $("feed-pill").textContent="BIQUOTE · UNSUPPORTED";$("feed-pill").className="pill warn";
+    $("feed-label").textContent="NO VERIFIED BIQUOTE SYMBOL";
+    $("feed-detail").textContent="BiQuote has no verified mapping for "+symbol+". No alternate provider or index proxy is substituted.";
     return;
   }
-  if(activeChartProvider==="BiQuote"&&resolveBiQuoteSymbol(selectedSymbol())){
-    const biSpec=resolveBiQuoteSymbol(selectedSymbol());
-    const biQuoteSymbol=route?.fallbackBiQuoteSymbol||route?.providerSymbols?.biquote||biSpec.symbol;
-    const snap=activeSnapshot?.symbol===selectedSymbol()&&activeSnapshot?.timeframe===activeTf?activeSnapshot:null;
-    const liveAge=liveLastTickAt?Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000)):null;
-    if(liveAge!==null&&liveAge<=30){$("feed-pill").textContent="LIVE · BIQUOTE";$("feed-pill").className="pill good";$("feed-label").textContent="BIQUOTE SIGNALR · LIVE TICKS";$("feed-detail").textContent="BiQuote "+biQuoteSymbol+" · last verified tick "+liveAge+"s ago. Indicative reference pricing, not broker execution pricing.";return;}
-    const fresh=Boolean(snap?.isFresh);
-    $("feed-pill").textContent=snap?.barCount?(fresh?"BIQUOTE · FRESH OHLC":"BIQUOTE · STALE OHLC"):"BIQUOTE · NO DATA";
-    $("feed-pill").className="pill "+(fresh?"good":snap?.barCount?"warn":"bad");
-    $("feed-label").textContent=snap?.barCount?"BIQUOTE REST · "+(fresh?"CANDLES FRESH":"CANDLES STALE"):"BIQUOTE · DATA UNAVAILABLE";
-    $("feed-detail").textContent=snap?.barCount?biSpec.quoteBasis+". "+snap.barCount+" validated candles; no recent SignalR tick has been verified. "+(route?.primaryProvider==="BiQuote"?"Primary provider.":"Explicit fallback; quote basis differs from the primary route."):"BiQuote is the selected provider, but no validated candle snapshot is loaded. SiftingIO status is intentionally not shown as the active feed.";
+  const snap=activeSnapshot?.symbol===symbol&&activeSnapshot?.timeframe===activeTf&&activeChartProvider==="BiQuote"?activeSnapshot:null;
+  const liveAge=liveLastTickAt?Math.max(0,Math.round((Date.now()-liveLastTickAt)/1000)):null;
+  const live=liveAge!==null&&liveAge<=30&&liveStreamSymbol===symbol+"|BiQuote";
+  if(live){
+    $("feed-pill").textContent="LIVE · BIQUOTE";$("feed-pill").className="pill good";
+    $("feed-label").textContent="BIQUOTE SIGNALR · LIVE TICKS";
+    $("feed-detail").textContent="BiQuote "+route.biQuoteSymbol+" · last matching tick "+liveAge+"s ago. Indicative reference pricing, not broker execution pricing.";
     return;
   }
-  if(selectedSymbol()==="NASDAQ"&&activeChartProvider==="BiQuote"){$("feed-pill").textContent="BIQUOTE · UNSUPPORTED";$("feed-pill").className="pill warn";$("feed-label").textContent="NASDAQ COMPOSITE NOT MAPPED";$("feed-detail").textContent="No verified BiQuote Nasdaq Composite symbol. USTEC is Nasdaq-100 and is not an equivalent substitute.";return;}
-  if(activeChartProvider==="Binance"){
-    if(restoreLiveStreamStatus())return;
-    const snap=activeSnapshot?.symbol===selectedSymbol()&&activeSnapshot?.timeframe===activeTf?activeSnapshot:null;
-    const ok=Boolean(snap?.barCount);
-    const fresh=Boolean(snap?.isFresh);
-    $("feed-pill").textContent=fresh?"BINANCE · PUBLIC SPOT":ok?"BINANCE · "+snap.sourceStatus.toUpperCase():"BINANCE · ERROR";
-    $("feed-pill").className="pill "+(fresh?"good":ok?"warn":"bad");
-    $("feed-label").textContent=ok?"BINANCE PUBLIC VISION · NO KEY":"BINANCE PUBLIC VISION UNAVAILABLE";
-    $("feed-detail").textContent=ok
-      ?(route?.note||"Binance Public Vision")+" Active snapshot: "+snap.barCount+" closed candles ("+snap.sourceStatus+"). Zero SiftingIO credits used."
-      :"Binance Public Vision data is not currently loaded for "+(route?.providerSymbols?.binance||selectedSymbol())+" "+activeTf+". No SiftingIO crypto spot fallback is silently substituted.";
-    drawChartOverlays();
-    return;
-  }
-  const providerName="SiftingIO";
-  const candleQuery=supabase.from("market_data").select("observed_at,quality_status,is_delayed,raw_metadata")
-    .eq("instrument_symbol",selectedSymbol()).eq("timeframe",activeTf)
-    .filter("raw_metadata->>provider_name","eq","SiftingIO");
-  const [{data,error},{data:candle,error:candleError}]=await Promise.all([
-    supabase.functions.invoke("zentrix-status",{method:"GET"}),
-    candleQuery.order("observed_at",{ascending:false}).limit(1).maybeSingle()
-  ]);
-  if(error){
-    priceSourceTrusted=false;
-    if(restoreLiveStreamStatus())return;
-    $("feed-label").textContent="STATUS CHECK FAILED";
-    $("feed-pill").textContent="STATUS UNAVAILABLE";$("feed-pill").className="pill warn";
-    $("feed-detail").textContent="ZENTRIX could not retrieve provider status. Existing chart data is not automatically considered fresh.";
-    return;
-  }
-  const providers=data?.providers||[];
-  const source=providers.find(p=>p.data_category==="price"&&p.provider===providerName);
-  const successAt=source?.last_success_at?Date.parse(source.last_success_at):NaN;
-  const successAge=Number.isFinite(successAt)?Date.now()-successAt:Infinity;
-  const recent=source?.status==="connected"&&successAge>=0&&successAge<=10*60*1000;
-  const candleAge=candle?.observed_at?Date.now()-Date.parse(candle.observed_at):Infinity;
-  const candleFresh=Boolean(!candleError&&candle&&candle.quality_status==="valid"&&!candle.is_delayed&&candle.raw_metadata?.closed_candle===true&&candleAge>=0&&candleAge<=(tfMaxAgeMs[activeTf]||120000));
-  const providerReady=Boolean(recent&&source?.terms_verified===true);
-  priceSourceTrusted=Boolean(providerReady&&candleFresh);
-  const ready=priceSourceTrusted;
-  $("feed-pill").textContent=ready?"CONNECTED · VERIFIED CANDLE":providerReady?"PROVIDER UP · CANDLE STALE":source?.status==="connected"&&!source?.terms_verified?"PROVIDER TERMS PENDING":source?.status==="connected"?"CONNECTED · SYNC AGED":"NOT CONNECTED";
-  $("feed-pill").className="pill "+(ready?"good":providerReady?"warn":source?.status==="connected"?"warn":"bad");
-  $("feed-label").textContent=ready?"DATA LINK READY · PERSONAL USE":providerReady?"PROVIDER CONNECTED · SELECTED CANDLE NOT FRESH":source?.status==="connected"&&!source?.terms_verified?"PROVIDER TERMS NOT VERIFIED":source?.status==="connected"?"DATA LINK CONNECTED · SYNC AGED":"DATA LINK NOT CONNECTED";
-  $("feed-detail").textContent=ready
-    ?providerName+" · "+selectedSymbol()+" "+activeTf+" has a verified closed candle. Personal/internal use only; periodic REST snapshots, not necessarily tick-by-tick streaming."
-    :providerReady
-      ?"SiftingIO is reachable, but "+selectedSymbol()+" "+activeTf+" has no fresh, verified, closed candle. No trade decision can use this snapshot. Last candle: "+(candle?.observed_at||"not available")+"."
-      :source?.status==="connected"
-        ?"Provider is connected, but its last successful sync is older than 10 minutes. Stored candles remain reference data until refreshed."
-        :providerName+" is not currently confirming a connected price feed. No synthetic prices or candles will be shown.";
-  if(restoreLiveStreamStatus())return;
-  drawChartOverlays();
+  const fresh=Boolean(snap?.barCount&&snap.isFresh);
+  $("feed-pill").textContent=snap?.barCount?(fresh?"BIQUOTE · FRESH OHLC":"BIQUOTE · STALE OHLC"):"BIQUOTE · NO DATA";
+  $("feed-pill").className="pill "+(fresh?"good":snap?.barCount?"warn":"bad");
+  $("feed-label").textContent=snap?.barCount?"BIQUOTE REST · "+(fresh?"CANDLES FRESH":"CANDLES STALE"):"BIQUOTE · DATA UNAVAILABLE";
+  $("feed-detail").textContent=snap?.barCount?route.quoteBasis+". "+snap.barCount+" validated candles; no recent SignalR tick is verified.":"BiQuote is the only configured market-data source, but no validated candle snapshot is loaded for "+symbol+" "+activeTf+".";
 }
-
 async function loadFundamentals(){
   // BiQuote supplies market candles and quotes only. Do not invoke the retired
   // SiftingIO fundamentals endpoint or imply that this data is available.
