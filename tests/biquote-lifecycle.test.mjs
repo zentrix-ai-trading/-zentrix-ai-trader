@@ -4,9 +4,13 @@ import { readFileSync } from "node:fs";
 import { resolveProviderRoute } from "../provider-router.js";
 const app=readFileSync(new URL("../app.js",import.meta.url),"utf8");
 
-test("Vela accepts only BiQuote snapshots for mapped markets",()=>{
-  assert.match(app,/if\(route\?\.primaryProvider==="BiQuote"&&entry\.provider!=="BiQuote"\)return false/);
-  for(const symbol of ["XAUUSD","EURUSD","BTCUSD","US100"])assert.equal(resolveProviderRoute(symbol).primaryProvider,"BiQuote");
+test("Vela candidate selection uses BiQuote for every mapped market",()=>{
+  for(const symbol of ["XAUUSD","XAGUSD","EURUSD","GBPUSD","BTCUSD","ETHUSD","NVDA","US100"]){
+    assert.equal(resolveProviderRoute(symbol).primaryProvider,"BiQuote",symbol);
+  }
+  assert.match(app,/route\.primaryProvider!=="BiQuote"/);
+  assert.match(app,/return \[\{key:"biquote",provider:"BiQuote"/);
+  assert.doesNotMatch(app,/siftingio|SiftingIO|binance|Binance/);
 });
 test("BiQuote SignalR is the only active live market stream",()=>{
   assert.match(app,/connectBiQuoteSignalR\(\[biQuoteSymbol\]/);
