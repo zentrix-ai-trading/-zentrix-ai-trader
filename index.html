@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#070a09"><meta name="description" content="Zentrix AI — market intelligence and disciplined trading analysis.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2307120c' stroke='%238be39c' stroke-width='2'/%3E%3Ctext x='16' y='23' font-family='sans-serif' font-weight='800' font-size='20' text-anchor='middle' fill='%23b8f58a'%3EZ%3C/text%3E%3C/svg%3E">
 <title>ZENTRIX AI</title><link rel="stylesheet" href="./styles.css?v=ai-layers-icon-20261227c">
-<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
+<!-- Legacy chart engine retained in source for rollback; Vela is the only active chart runtime. -->
 </head>
 <body>
 <div class="app-shell">
@@ -21,14 +21,7 @@
   <div class="symbol-picker"><span class="toolbar-label">MARKET</span><button id="symbol-search-open" class="symbol-search-trigger" type="button" aria-haspopup="dialog" aria-controls="symbol-search-modal"><span id="symbol-search-current">🟡 XAUUSD · Gold / US Dollar</span><span aria-hidden="true">⌕</span></button><select id="symbol" aria-label="Selected market" tabindex="-1"><option value="XAUUSD">XAUUSD · Gold</option><option value="XAGUSD">XAGUSD · Silver</option><option value="EURUSD">EURUSD · Euro / US Dollar</option><option value="GBPUSD">GBPUSD · British Pound / US Dollar</option><option value="BTCUSD">BTCUSD · Bitcoin</option><option value="ETHUSD">ETHUSD · Ethereum</option><option value="NVDA">NVDA · NVIDIA</option><option value="US100">US100 · Nasdaq 100 Index</option><option value="NASDAQ">NASDAQ · Nasdaq Index</option></select></div>
   <div class="timeframes" id="timeframes"><button data-tf="1m" class="active">1m</button><button data-tf="5m">5m</button><button data-tf="15m">15m</button><button data-tf="30m">30m</button><button data-tf="1h">1H</button><button data-tf="4h">4H</button><button data-tf="1d">1D</button></div>
   <div class="toolbar-right">
-    <div class="layout-switch" role="group" aria-label="Chart layout">
-      <button type="button" id="layout-single" class="active" title="Single chart view">1 Chart</button>
-      <button type="button" id="layout-quad" title="Four-chart multi-timeframe view">4 Charts</button>
-    </div>
-    <div id="mc-controls" class="mc-controls hidden">
-      <label class="mc-toggle"><input type="checkbox" id="mc-sync-symbol" checked> Sync symbol</label>
-      <label class="mc-toggle"><input type="checkbox" id="mc-sync-crosshair" checked> Sync crosshair</label>
-    </div>
+    <div class="layout-switch" role="group" aria-label="Chart layout"><button type="button" id="layout-single" class="active" title="Single Vela chart view">1 Chart</button><button type="button" id="layout-quad" title="Legacy multi-chart view retained for rollback" hidden>4 Charts</button></div>
     <button id="biquote-audit" class="button secondary" type="button" title="Test all nine instruments, seven timeframes and live SignalR ticks">BiQuote · Test all 9</button>
     <button id="chart-refresh" class="button secondary">↻ Refresh</button>
     <button id="vela-preview-toggle" class="button secondary hidden" type="button" aria-pressed="true" title="Vela is the primary chart engine">Vela chart</button>
