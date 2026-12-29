@@ -2280,6 +2280,55 @@ async function runAnalysis(prompt){
          wait.querySelector(".message-body").textContent=failedTfs.length
            ?"Binance snapshot loaded with missing timeframe(s): "+failedTfs.join(", ")+". Running transparent analysis on verified Binance candles only…"
            :"All seven "+activeRoute.providerSymbols.binance+" timeframes loaded from Binance Public Vision. Zero SiftingIO / Supabase BTC/USD mixed.";
+       }else if(zentrixVelaPreviewActive){
+         // Vela and analysis must consume the same BiQuote snapshot. Never refresh
+         // SiftingIO behind a BiQuote chart and then compare unrelated prices.
+         const activeKey=symbol+"|"+activeTf;
+         const activeEntry=zentrixVelaBarsCache.get(activeKey);
+         const maxAge=Math.max(120000,tfMaxAgeMs[activeTf]||120000);
+         if(!activeEntry?.result?.ok||!activeEntry.result.closedCandles?.length||Date.now()-activeEntry.storedAt>maxAge){
+           wait.querySelector(".message-body").textContent="BiQuote chart snapshot is missing or stale for "+symbol+" "+activeTf+". Refresh the Vela chart first; no alternate provider will be substituted.";
+           return;
+         }
+         setAnalysisStage("Loading BiQuote multi-timeframe evidence for "+symbol+"…",true);
+         wait.querySelector(".message-body").textContent="Using the exact validated BiQuote candles already loaded by Vela, then checking the other six timeframes from BiQuote only…";
+         const results=await Promise.all(requiredFrames.filter(tf=>tf!==activeTf).map(async tf=>{
+           try{return {tf,res:await fetchBiQuoteCandles(symbol,tf,250)};}
+           catch(error){return {tf,res:{ok:false,error:error?.message||"network error"}};}
+         }));
+         const tfBars={[activeTf]:activeEntry.result.closedCandles};
+         const failedTfs=[];
+         for(const {tf,res} of results){
+           if(res?.ok&&res.closedCandles?.length)tfBars[tf]=res.closedCandles;
+           else failedTfs.push(tf+" ("+(res?.error||"no validated closed candles")+")");
+         }
+         // The active chart timeframe is mandatory. Other missing frames remain
+         // explicitly missing in the MTF engine and can never be filled from SiftingIO.
+         activeChartProvider="BiQuote";
+         activeSnapshot=buildMarketDataSnapshot({
+           symbol,timeframe:activeTf,provider:"BiQuote",
+           providerSymbol:activeEntry.result.providerSymbol,
+           quoteBasis:activeEntry.result.quoteBasis,
+           closedCandles:activeEntry.result.closedCandles,
+           formingCandle:activeEntry.result.formingCandle,
+           rejectedCount:activeEntry.result.rejected||0,
+         });
+         if(!activeSnapshot.barCount){
+           wait.querySelector(".message-body").textContent="BiQuote returned no validated closed candles for the active chart. Analysis aborted.";
+           return;
+         }
+         currentBars=activeSnapshot.closedCandles;
+         liveCandle=activeSnapshot.formingCandle;
+         mtfBarsCache[symbol+":"+activeTf]=currentBars.slice(-180);
+         for(const tf of Object.keys(tfBars))mtfBarsCache[symbol+":"+tf]=tfBars[tf].slice(-180);
+         localMtfAnalysis=analyzeMultiTimeframe(symbol,tfBars,{activeTimeframe:activeTf,skipFreshness:false});
+         if(failedTfs.length)localMtfAnalysis.missing_timeframes=[...new Set([...(localMtfAnalysis.missing_timeframes||[]),...failedTfs])];
+         data=buildSnapshotAnalysisPayload(activeSnapshot,localMtfAnalysis,tfBars);
+         data.analysis.source_validation.trusted_for_trade_analysis=false;
+         data.analysis.source_validation.note="BiQuote indicative reference data. It is not an executable broker quote and is not approved for trade qualification.";
+         wait.querySelector(".message-body").textContent=failedTfs.length
+           ?"BiQuote active chart snapshot verified. Missing timeframe(s): "+failedTfs.join(", ")+". Analysis is partial; no SiftingIO fallback was used."
+           :"All seven timeframes loaded from BiQuote. The active chart and analysis share the same validated snapshot. Trade qualification remains blocked because this is indicative reference data.";
        }else{
          setAnalysisStage("Refreshing all seven timeframes for "+symbol+"…",true);
          wait.querySelector(".message-body").textContent="Checking and refreshing the required timeframe set…";
