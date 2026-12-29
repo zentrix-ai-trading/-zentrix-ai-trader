@@ -73,7 +73,7 @@ if (typeof document !== "undefined" && document.body) {
         record.target.nodeValue=brandZentrixVisibleText(record.target.nodeValue);
       }else if(record.type==="attributes"){
         const value=record.target.getAttribute(record.attributeName);
-        if(value&&/SiftingIO|BiQuote|Binance/i.test(value))record.target.setAttribute(record.attributeName,brandZentrixVisibleText(value));
+        if(value&&/BiQuote/i.test(value))record.target.setAttribute(record.attributeName,brandZentrixVisibleText(value));
       }else{
         for(const node of record.addedNodes||[]){
           if(node.nodeType===Node.TEXT_NODE&&/BiQuote/i.test(node.nodeValue||""))node.nodeValue=brandZentrixVisibleText(node.nodeValue);
@@ -1579,7 +1579,7 @@ function renderMarketEvidence(d){
   if(frame?.sweepHigh)line+="; high sweep";
   lines.push(line+".");
  }
- lines.push(prov==="Binance"?"Exchange spot volume is present on Binance klines, but CVD, footprint, and order-book flow are not inferred from OHLC candles.":"Volume-derived metrics such as VWAP, OBV and volume profile are not available from the current OHLC-only feed.");
+ lines.push("Volume-derived metrics such as VWAP, OBV and volume profile are not available from the current OHLC-only feed.");
  lines.push("No trade verdict has been forced. Ask for a trade plan or entry assessment if you want that separate evaluation.");
  return lines.join("\n");
 }
