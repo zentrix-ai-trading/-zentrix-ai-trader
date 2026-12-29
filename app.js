@@ -35,20 +35,14 @@ import {
   executeChartAction,
 } from "./chart-actions.js";
 import { fetchBiQuoteCandles, connectBiQuoteSignalR, auditBiQuotePortfolio, resolveBiQuoteSymbol, resolveBiQuoteInternalSymbol, BIQUOTE_SYMBOLS } from "./biquote-adapter.js";
-import {
-  resolveProviderRoute,
-  fetchBinanceCandles,
-  buildBinanceKlineStreamUrl,
-} from "./provider-router.js";
+import { resolveProviderRoute } from "./provider-router.js";
 
 const $ = id => document.getElementById(id);
 
 // ZENTRIX is the only public-facing market-data brand. Provider identities remain
 // internal to routing, validation and audit metadata; never rewrite data or symbols.
 const ZENTRIX_PROVIDER_BRAND_RULES = [
-  /SiftingIO/gi,
   /BiQuote/gi,
-  /Binance(?:\s+Public(?:\s+Vision)?)?/gi,
 ];
 function brandZentrixVisibleText(value) {
   let branded = String(value ?? "");
@@ -336,7 +330,7 @@ function buildConversationChartContext(symbol){
     ||(activeSnapshot&&activeSnapshot.symbol===targetSymbol&&activeSnapshot.timeframe===targetTf?activeSnapshot:null)
     ||buildMarketDataSnapshot({
       symbol:targetSymbol,timeframe:targetTf,provider:activeChartProvider,
-      providerSymbol:targetRoute?.providerSymbols?.[activeChartProvider==="Binance"?"binance":"siftingio"]||targetSymbol,
+      providerSymbol:targetRoute?.providerSymbols?.biquote||targetSymbol,
       quoteBasis:targetRoute?.quoteBasis||null,
       closedCandles:currentBars.filter(b=>b.closed!==false),formingCandle:liveCandle
     }));
@@ -697,7 +691,7 @@ async function connectLiveMarketStream(){
 
 function applyLiveTick(tick){
   if(multiChart?.isActive())multiChart.applyTick({...tick,provider:tick.provider||"BiQuote"});
-  if(activeChartProvider==="Binance")return;
+
   if((!candleSeries&&!zentrixVelaPreviewActive)||liveChartContext!==selectedSymbol()+"|"+activeTf||tick.symbol!==selectedSymbol()||!Number.isFinite(Number(tick.price))||Number(tick.price)<=0)return;
   const stamp=Number(tick.timestamp),timeMs=stamp>1e12?stamp:stamp*1000;
   if(!Number.isFinite(timeMs)||timeMs<=0)return;
@@ -818,7 +812,7 @@ const ZENTRIX_SYMBOL_CATALOG=[
  {symbol:"EURUSD",name:"Euro / US Dollar",category:"forex",icon:"🇪🇺",provider:"ZENTRIX"},
  {symbol:"GBPUSD",name:"British Pound / US Dollar",category:"forex",icon:"🇬🇧",provider:"ZENTRIX"},
  {symbol:"USDJPY",name:"US Dollar / Japanese Yen",category:"forex",icon:"🇯🇵",provider:"NOT MAPPED",disabled:true},
- {symbol:"BTCUSD",name:"Bitcoin / TetherUS · Binance",category:"crypto",icon:"₿",provider:"ZENTRIX"},
+ {symbol:"BTCUSD",name:"Bitcoin / USD",category:"crypto",icon:"₿",provider:"ZENTRIX"},
  {symbol:"ETHUSD",name:"Ethereum / USD",category:"crypto",icon:"◆",provider:"ZENTRIX"},
  {symbol:"SOLUSD",name:"Solana / USD",category:"crypto",icon:"◎",provider:"NOT MAPPED",disabled:true},
  {symbol:"XRPUSD",name:"XRP / USD",category:"crypto",icon:"✕",provider:"NOT MAPPED",disabled:true},
@@ -1422,8 +1416,7 @@ async function loadFeedStatus(){
   $("feed-detail").textContent=snap?.barCount?route.quoteBasis+". "+snap.barCount+" validated candles; no recent SignalR tick is verified.":"BiQuote is the only configured market-data source, but no validated candle snapshot is loaded for "+symbol+" "+activeTf+".";
 }
 async function loadFundamentals(){
-  // BiQuote supplies market candles and quotes only. Do not invoke the retired
-  // SiftingIO fundamentals endpoint or imply that this data is available.
+  // BiQuote supplies market candles and quotes only; company fundamentals are unavailable.
   const panel=$("fundamentals-panel");
   if(panel)panel.classList.add("hidden");
 }
@@ -1773,7 +1766,7 @@ async function runAnalysis(prompt){
         const r=resolveProviderRoute(symbol);
         return currentBars.length?buildMarketDataSnapshot({
           symbol,timeframe:activeTf,provider:activeChartProvider,
-          providerSymbol:r?.providerSymbols?.[activeChartProvider==="Binance"?"binance":"siftingio"]||symbol,
+          providerSymbol:r?.providerSymbols?.biquote||symbol,
           quoteBasis:r?.quoteBasis||null,
           closedCandles:currentBars,formingCandle:liveCandle
         }):null;
