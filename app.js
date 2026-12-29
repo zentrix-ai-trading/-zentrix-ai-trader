@@ -98,7 +98,7 @@ let authMode="signin", busy=false, chart=null, candleSeries=null, activeTf="1m",
 let drawingUndoStack=[],drawingRedoStack=[],drawingHistoryKey="",drawingHistoryLimit=100;
 let activeConversationId=null, chatConversations=[], chatSaveTimer=null, chatRestoreInProgress=false;
 let aiOverlaySelection=[],aiStructureDrawings=[],aiActionDrawings=[],userDrawings=[],activeDrawTool=null,drawingDraft=null,selectedUserDrawingId=null,dragState=null,drawIdCounter=0;
-let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null, activeChartProvider="SiftingIO";
+let chartResizeObserver=null, lastSyncAt=0, lastSyncAttemptAt=0, syncBlockedUntil=0, syncInFlight=null, chartHasData=false, overlayCanvas=null, overlayCtx=null, overlaysEnabled=true, overlayFilter="all", latestAnalysis=null, priceSourceTrusted=false, marketDataChannel=null, realtimeReloadTimer=null, pendingRealtimeRow=null, activeChartProvider=null;
 let liveMarketSocket=null,liveReconnectTimer=null,liveReconnectAttempt=0,liveStreamSymbol=null,liveStreamBlocked=false,liveLastTickAt=0,liveServerOffsetMs=0,liveCandle=null,liveCandlePartial=true,liveStreamGeneration=0,liveChartContext=null,liveStreamConnectedAtMs=0,biQuoteStreamClose=null;
 let enabledLayers=new Set(DEFAULT_ENABLED_LAYERS), currentBars=[], activeSnapshot=null, localMtfAnalysis=null, lastHitBoxes=[], lastRenderedIds=new Set(), hoveredDrawingId=null, chartLoadGeneration=0;
 let cursorState=null, pinnedCursor=null, multiChart=null, setupFilter="all", plottedSetupDrawings=[], mtfBarsCache={};
@@ -693,7 +693,7 @@ async function connectLiveMarketStream(){
     return;
   }
   if(activeChartProvider!=="BiQuote"){closeLiveMarketStream(false);return;}
-  if(route?.browserDirectWs&&activeChartProvider==="Binance"){
+  if(false&&route?.browserDirectWs&&activeChartProvider==="Binance"){
     const wsTf=activeTf;
     const wsUrl=buildBinanceKlineStreamUrl(symbol,wsTf);
     const streamKey=symbol+"|"+wsTf;
@@ -808,7 +808,7 @@ async function connectLiveMarketStream(){
   }
 }
 function applyLiveTick(tick){
-  if(multiChart?.isActive())multiChart.applyTick({...tick,provider:tick.provider||"SiftingIO"});
+  if(multiChart?.isActive())multiChart.applyTick({...tick,provider:tick.provider||"BiQuote"});
   if(activeChartProvider==="Binance")return;
   if((!candleSeries&&!zentrixVelaPreviewActive)||liveChartContext!==selectedSymbol()+"|"+activeTf||tick.symbol!==selectedSymbol()||!Number.isFinite(Number(tick.price))||Number(tick.price)<=0)return;
   const stamp=Number(tick.timestamp),timeMs=stamp>1e12?stamp:stamp*1000;
@@ -838,7 +838,7 @@ function applyLiveTick(tick){
   const biTickSpec=resolveBiQuoteSymbol(selectedSymbol());
   const tickProviderKey="biquote";
   const tickProviderSymbol=tick.provider_symbol||tickRoute?.providerSymbols?.[tickProviderKey]||(activeChartProvider==="BiQuote"?(tickRoute?.fallbackBiQuoteSymbol||biTickSpec?.symbol):null)||selectedSymbol();
-  const tickQuoteBasis=activeChartProvider==="BiQuote"?(biTickSpec?.quoteBasis||"BiQuote indicative reference"):activeChartProvider==="Binance"?"USDT spot reference":tickRoute?.quoteBasis||null;
+  const tickQuoteBasis=activeChartProvider==="BiQuote"?(biTickSpec?.quoteBasis||"BiQuote indicative reference"):null;
   activeSnapshot=buildMarketDataSnapshot({
     symbol:selectedSymbol(),
     timeframe:activeTf,
