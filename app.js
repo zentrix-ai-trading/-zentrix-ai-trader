@@ -3037,7 +3037,7 @@ async function toggleZentrixVelaPreview(force = null) {
   if (status) { status.hidden = false; status.textContent = "Starting Vela chart · " + symbol + " · " + activeTf + " using "+primary+" primary data."; }
   try {
     const { VelaWorkspace } = await import("https://esm.sh/@luxalgo/vela@0.11.7/workspace?bundle");
-    const primaryRoutes = ["XAUUSD","XAGUSD","EURUSD","GBPUSD","BTCUSD","ETHUSD","US100","NVDA"]
+    const primaryRoutes = ["XAUUSD","XAGUSD","EURUSD","GBPUSD","BTCUSD","ETHUSD","NVDA"]
       .map(ticker=>({ticker,route:resolveProviderRoute(ticker)}))
       .filter(item=>item.route?.primaryProvider);
     const provider = {
