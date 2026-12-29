@@ -73,10 +73,10 @@ function makeVelaAdapterHarness({siftingRows=[]}={}) {
     };
     return builder;
   };
-  const makeBars=()=>[{
-    time:Math.floor(Date.now()/1000)-600,
+  const makeBars=()=>Array.from({length:25},(_,index)=>({
+    time:Math.floor(Date.now()/1000)-(25-index)*60,
     open:100,high:102,low:99,close:101,closed:true
-  }];
+  }));
   const context={
     resolveProviderRoute,
     resolveBiQuoteSymbol,
@@ -114,8 +114,12 @@ function makeVelaAdapterHarness({siftingRows=[]}={}) {
 }
 
 test("actual Vela adapters expose bare tickers and preserve provider-specific history",async()=>{
-  const row={observed_at:new Date(Date.now()-600000).toISOString(),open_price:100,high_price:102,low_price:99,close_price:101};
-  const {context,filters}=makeVelaAdapterHarness({siftingRows:[row]});
+  const rows=Array.from({length:25},(_,index)=>({
+    observed_at:new Date(Date.now()-(25-index)*60000).toISOString(),
+    open_price:100,high_price:102,low_price:99,close_price:101
+  }));
+  const row=rows[0];
+  const {context,filters}=makeVelaAdapterHarness({siftingRows:rows});
   const providers=context.createZentrixVelaProviders();
   const siftingSymbols=Array.from(await providers.siftingio().listSymbols(),item=>item.ticker);
   const biQuoteSymbols=Array.from(await providers.biquote().listSymbols(),item=>item.ticker);
@@ -124,7 +128,7 @@ test("actual Vela adapters expose bare tickers and preserve provider-specific hi
   assert.ok(biQuoteSymbols.includes("USTEC"));
   assert.ok(binanceSymbols.includes("BTCUSDT"));
   const bars=await providers.siftingio().getBars("XAUUSD","1",{});
-  assert.equal(bars.length,1);
+  assert.equal(bars.length,25);
   assert.equal(bars[0].time,Math.floor(new Date(row.observed_at).getTime()/1000)*1000);
   assert.deepEqual(filters[0],["raw_metadata->>provider_name","eq","SiftingIO"]);
   assert.equal(context.zentrixVelaBarsCache.get("XAUUSD|1m").result.provider,"SiftingIO");
