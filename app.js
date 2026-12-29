@@ -2335,7 +2335,7 @@ async function runAnalysis(prompt){
          const activeEntry=zentrixVelaBarsCache.get(activeKey);
          const maxAge=Math.max(120000,tfMaxAgeMs[requestedTimeframe]||120000);
          const selectedProvider=activeEntry?.result?.provider||activeChartProvider;
-         if(!activeEntry?.result?.ok||!activeEntry.result.closedCandles?.length||Date.now()-activeEntry.storedAt>maxAge){
+         if(!activeEntry?.result?.ok||(activeEntry.result.closedCandles?.length||0)<20||activeChartProvider!==selectedProvider||activeSnapshot?.symbol!==symbol||activeSnapshot?.timeframe!==requestedTimeframe||(activeSnapshot?.barCount||0)<20||Date.now()-activeEntry.storedAt>maxAge){
            wait.querySelector(".message-body").textContent=selectedProvider+" chart snapshot is missing or stale for "+symbol+" "+requestedTimeframe+". Refresh the Vela chart first; no alternate provider will be substituted.";
            return;
          }
