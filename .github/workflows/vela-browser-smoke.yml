@@ -1,7 +1,7 @@
 name: Vela multi-provider browser smoke
 on:
   push:
-    branches: [zentrix/vela-biQuote-only-2026-12-29, fix/vela-startup-provider-symbol-sync-2026-12-29, fix/vela-provider-ticker-contract-20261229, fix/vela-route-aligned-providers-20261229]
+    branches: [zentrix/vela-biQuote-only-2026-12-29, fix/vela-startup-provider-symbol-sync-2026-12-29, fix/vela-provider-ticker-contract-20261229, fix/vela-route-aligned-providers-20261229, fix/zentrix-provider-branding-ui-20261229]
 permissions:
   contents: read
 jobs:
