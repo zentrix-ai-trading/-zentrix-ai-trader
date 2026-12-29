@@ -3572,13 +3572,33 @@ async function performZentrixVelaPreviewStartup(force = null) {
       // Keep Vela's required chart-library attribution visible; provider labels are branded separately.
     }catch(error){console.warn("[ZENTRIX Vela native chart settings]",error);}
     bindZentrixVelaNativeMarketEvents();
-    let selected=await loadZentrixVelaMarket(zentrixVelaPreview.chart,symbol,startupTimeframe);
-    for(let attempt=0;attempt<3;attempt++){
+    // A user can change the market/timeframe while Vela is still starting.
+    // The change handler intentionally joins the in-flight startup promise; therefore
+    // startup itself must recover from a failed stale request and retry the latest
+    // selection instead of leaving the selector and chart on different instruments.
+    let selected=null,lastStartupError=null;
+    for(let attempt=0;attempt<6;attempt++){
+      const requestedSymbol=symbol,requestedTimeframe=startupTimeframe;
+      try{
+        selected=await loadZentrixVelaMarket(zentrixVelaPreview.chart,requestedSymbol,requestedTimeframe);
+        lastStartupError=null;
+      }catch(error){
+        lastStartupError=error;
+        const latestSymbol=selectedSymbol(),latestTimeframe=activeTf;
+        if(latestSymbol===requestedSymbol&&latestTimeframe===requestedTimeframe)throw error;
+        symbol=latestSymbol;startupTimeframe=latestTimeframe;
+        console.warn("[ZENTRIX Vela startup] Retrying latest user selection after superseded request failed.",{
+          failedSymbol:requestedSymbol,failedTimeframe:requestedTimeframe,
+          selectedSymbol:symbol,selectedTimeframe:startupTimeframe,
+          error:error?.message||String(error)
+        });
+        continue;
+      }
       const latestSymbol=selectedSymbol(),latestTimeframe=activeTf;
-      if(latestSymbol===symbol&&latestTimeframe===startupTimeframe)break;
-      symbol=latestSymbol;startupTimeframe=latestTimeframe;
-      selected=await loadZentrixVelaMarket(zentrixVelaPreview.chart,symbol,startupTimeframe);
+      if(latestSymbol===requestedSymbol&&latestTimeframe===requestedTimeframe)break;
+      symbol=latestSymbol;startupTimeframe=latestTimeframe;selected=null;
     }
+    if(!selected)throw lastStartupError||new Error("Market or timeframe kept changing during Vela startup; the chart was not marked ready.");
     if(symbol!==selectedSymbol()||startupTimeframe!==activeTf)throw new Error("Market or timeframe kept changing during Vela startup; the chart was not marked ready.");
     const result=selected.cached.result;
     activeChartProvider=result.provider;
