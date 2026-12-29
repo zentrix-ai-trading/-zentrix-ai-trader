@@ -185,7 +185,7 @@ test("all 7 timeframes map cleanly to Binance intervals and WS URLs", () => {
   }
 });
 
-test("PROVIDER_ADAPTER_STATUS truthfully reports Binance and SiftingIO; FX/gold never route to Binance", () => {
+test("PROVIDER_ADAPTER_STATUS truthfully reports Binance and SiftingIO; BiQuote is primary for mapped non-crypto markets", () => {
   assert.equal(PROVIDER_ADAPTER_STATUS.binance.live, true);
   assert.equal(PROVIDER_ADAPTER_STATUS.siftingio.live, true);
 
@@ -194,5 +194,7 @@ test("PROVIDER_ADAPTER_STATUS truthfully reports Binance and SiftingIO; FX/gold 
   assert.equal(resolveProviderRoute("XAUUSD").primaryProvider, "SiftingIO");
   assert.equal(resolveProviderRoute("EURUSD").primaryProvider, "SiftingIO");
   assert.equal(resolveProviderRoute("NVDA").primaryProvider, "SiftingIO");
+  assert.equal(PROVIDER_ADAPTER_STATUS.biquote.role, "fallback_only");
+  for (const symbol of ["XAUUSD","EURUSD","NVDA","BTCUSD","ETHUSD"]) assert.equal(resolveProviderRoute(symbol).fallbackProvider, "BiQuote");
   assert.equal(resolveProviderRoute("AAPL"), null);
 });

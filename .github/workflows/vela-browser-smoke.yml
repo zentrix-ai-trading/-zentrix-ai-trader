@@ -1,0 +1,28 @@
+name: Vela BiQuote browser smoke
+on:
+  push:
+    branches: [zentrix/vela-biquote-lab-2026-12-29, zentrix/vela-main-integration-2026-12-29]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright
+        run: npm install --no-save playwright
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Validate JavaScript syntax
+        run: node --check app.js && node --check vela-chart-lab.js && node --check tests/vela-browser-smoke.mjs && node --check tests/vela-live-integration.mjs && node --check tests/zentrix-feature-preservation.test.mjs
+      - name: Verify live BiQuote quotes, all candles, and SignalR ticks
+        run: node tests/biquote-live-integration.mjs
+      - name: Test desktop and Android-sized touch viewport
+        run: node tests/vela-browser-smoke.mjs
+      - name: Verify live Vela chart, market switches, drawings, cursor and polling
+        run: node tests/vela-live-integration.mjs
+      - name: Verify existing ZENTRIX features are preserved
+        run: node --test tests/zentrix-feature-preservation.test.mjs

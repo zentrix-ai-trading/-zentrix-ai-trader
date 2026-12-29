@@ -36,8 +36,8 @@ function reply(body: unknown, status = 200) {
 }
 
 
-const DEFAULT_AI_MODEL = "qwen/qwen3.8-max:free";
-const ALLOWED_AI_MODELS = new Set(["qwen/qwen3.8-max:free", "moonshotai/kimi-k3.1-pro"]);
+const DEFAULT_AI_MODEL = "anthropic/claude-fable-5.2";
+const ALLOWED_AI_MODELS = new Set(["anthropic/claude-fable-5.2", "qwen/qwen3.8-max:free", "moonshotai/kimi-k3.1-pro"]);
 
 async function callOpenRouter(system: string, user: string, temperature: number, maxTokens: number, model = DEFAULT_AI_MODEL) {
   const apiKey = (Deno.env.get("OPENROUTER_API_KEY") || "").trim();

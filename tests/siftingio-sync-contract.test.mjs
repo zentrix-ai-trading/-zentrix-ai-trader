@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { resolveProviderRoute } from "../provider-router.js";
 
 const syncSource = readFileSync(new URL("../supabase/functions/zentrix-price-sync/index.ts", import.meta.url), "utf8");
 const routerSource = readFileSync(new URL("../provider-router.js", import.meta.url), "utf8");
@@ -43,9 +44,23 @@ test("stale historical OHLC can be analyzed but cannot qualify a trade", () => {
   assert.ok(analyzeSource.includes("historical/reference context only"));
 });
 
-test("provider routing keeps Binance primary for BTC and ETH and SiftingIO as explicit fallback", () => {
-  assert.ok(routerSource.includes('primaryProvider:"Binance",fallbackProvider:"SiftingIO"'));
-  assert.ok(routerSource.includes('browserDirectRest:true,browserDirectWs:true'));
+test("provider routing keeps BiQuote fallback-only and retains verified primary routes", () => {
+  for (const symbol of ["XAUUSD","XAGUSD","EURUSD","GBPUSD","NVDA"]) {
+    const route=resolveProviderRoute(symbol);
+    assert.notEqual(route?.primaryProvider, "BiQuote", symbol + " must never promote BiQuote to primary");
+    assert.equal(route?.fallbackProvider, "BiQuote");
+    assert.ok(route?.biQuoteSymbol||route?.fallbackBiQuoteSymbol);
+  }
+  for (const symbol of ["BTCUSD","ETHUSD"]) {
+    assert.equal(resolveProviderRoute(symbol)?.primaryProvider, "Binance");
+    assert.equal(resolveProviderRoute(symbol)?.fallbackProvider, "BiQuote");
+  }
+  assert.equal(resolveProviderRoute("BTCUSD").providerSymbols.binance, "BTCUSDT");
+  assert.equal(resolveProviderRoute("ETHUSD").providerSymbols.binance, "ETHUSDT");
+  assert.equal(resolveProviderRoute("US100").primaryProvider, null);
+  assert.equal(resolveProviderRoute("US100").fallbackBiQuoteSymbol, "USTEC");
+  assert.equal(resolveProviderRoute("NASDAQ").unsupported, true);
+  assert.equal(resolveProviderRoute("NASDAQ").biQuoteSymbol, null);
   assert.ok(routerSource.includes('quoteBasis:"USDT spot proxy"'));
 });
 

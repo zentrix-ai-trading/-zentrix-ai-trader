@@ -1,14 +1,15 @@
 /**
  * ZENTRIX provider router.
- * Binance is the primary direct feed for BTC/ETH spot. SiftingIO is the
- * server-side reference feed for FX, commodities, US equities and crypto fallback.
+ * Primary feeds: SiftingIO for FX/metals and Binance public spot for crypto.
+ * BiQuote is configured only as a fallback; it is never the preferred chart feed.
  * No provider credentials are shipped to the browser.
  */
 export const BINANCE_VISION_REST = "https://data-api.binance.vision/api/v3";
 export const BINANCE_VISION_WS = "wss://data-stream.binance.vision/ws";
 export const PROVIDER_ADAPTER_STATUS = Object.freeze({
   binance: { live: true, role: "primary_crypto", requiresApiKey: false },
-  siftingio: { live: true, role: "multi_asset_reference_and_crypto_fallback", requiresApiKey: true },
+  siftingio: { live: true, role: "primary_fx_metals_equities_reference", requiresApiKey: true },
+  biquote: { live: true, role: "fallback_only", requiresApiKey: false },
 });
 export const BINANCE_TIMEFRAME_MAP = Object.freeze({
   "1m":"1m","5m":"5m","15m":"15m","30m":"30m","1h":"1h","4h":"4h","1d":"1d"
@@ -17,8 +18,8 @@ export const TIMEFRAME_MS = Object.freeze({
   "1m":60000,"5m":300000,"15m":900000,"30m":1800000,"1h":3600000,"4h":14400000,"1d":86400000
 });
 const CRYPTO = Object.freeze({
-  BTCUSD:{binance:"BTCUSDT",siftingio:"BTCUSD"},
-  ETHUSD:{binance:"ETHUSDT",siftingio:"ETHUSD"}
+  BTCUSD:{binance:"BTCUSDT",siftingio:"BTCUSD",biquote:"BTCUSD"},
+  ETHUSD:{binance:"ETHUSDT",siftingio:"ETHUSD",biquote:"ETHUSD"}
 });
 const METALS = new Set(["XAUUSD","XAGUSD"]);
 const FX = new Set(["EURUSD","GBPUSD"]);
@@ -26,26 +27,32 @@ const STOCKS = new Set(["NVDA","US100","NASDAQ"]);
 export function resolveProviderRoute(input) {
   const symbol=String(input||"").trim().toUpperCase();
   if(CRYPTO[symbol]) return {
-    symbol,assetClass:"crypto",primaryProvider:"Binance",fallbackProvider:"SiftingIO",
+    symbol,assetClass:"crypto",primaryProvider:"Binance",fallbackProvider:"BiQuote",
     browserDirectRest:true,browserDirectWs:true,volumeSupported:true,
-    providerSymbols:{binance:CRYPTO[symbol].binance,siftingio:CRYPTO[symbol].siftingio},
+    providerSymbols:{binance:CRYPTO[symbol].binance,siftingio:CRYPTO[symbol].siftingio,biquote:CRYPTO[symbol].biquote},
+    biQuoteSymbol:CRYPTO[symbol].biquote,
     quoteBasis:"USDT spot proxy",
-    note:"Binance USDT spot is primary. SiftingIO aggregated USD reference is used only as an explicitly labelled fallback."
+    note:"Binance public BTCUSDT/ETHUSDT spot is primary. BiQuote USD reference is a separate fallback quote basis and must be explicitly labelled if used."
   };
   if(METALS.has(symbol)) return {
-    symbol,assetClass:"commodities",primaryProvider:"SiftingIO",browserDirectRest:false,browserDirectWs:false,
-    volumeSupported:false,providerSymbols:{siftingio:symbol},quoteBasis:"aggregated USD commodity reference",
-    note:"SiftingIO aggregated spot commodity reference; not a broker execution quote."
+    symbol,assetClass:"commodities",primaryProvider:"SiftingIO",fallbackProvider:"BiQuote",browserDirectRest:false,browserDirectWs:false,
+    volumeSupported:false,providerSymbols:{siftingio:symbol,biquote:symbol},biQuoteSymbol:symbol,quoteBasis:"SiftingIO aggregated USD reference (not OANDA broker pricing)",
+    note:"SiftingIO aggregated reference candles are primary until an OANDA-aligned feed is configured. BiQuote is fallback only; neither is an executable broker quote."
   };
   if(FX.has(symbol)) return {
-    symbol,assetClass:"forex",primaryProvider:"SiftingIO",browserDirectRest:false,browserDirectWs:false,
-    volumeSupported:false,providerSymbols:{siftingio:symbol},quoteBasis:"aggregated FX reference",
-    note:"SiftingIO aggregated forex reference; price basis may differ across liquidity sources."
+    symbol,assetClass:"forex",primaryProvider:"SiftingIO",fallbackProvider:"BiQuote",browserDirectRest:false,browserDirectWs:false,
+    volumeSupported:false,providerSymbols:{siftingio:symbol,biquote:symbol},biQuoteSymbol:symbol,quoteBasis:"SiftingIO aggregated FX reference (not broker executable pricing)",
+    note:"SiftingIO aggregated reference candles are primary until an OANDA-aligned feed is configured. BiQuote is fallback only; FX source basis can differ from broker quotes."
+  };
+  if(symbol==="NASDAQ") return {
+    symbol,assetClass:"indices",primaryProvider:null,fallbackProvider:"BiQuote",browserDirectRest:false,browserDirectWs:false,
+    volumeSupported:false,providerSymbols:{},biQuoteSymbol:null,fallbackBiQuoteSymbol:null,quoteBasis:null,unsupported:true,
+    note:"NASDAQ is configured as Nasdaq Composite. No verified BiQuote Composite symbol is available; do not substitute USTEC (Nasdaq-100) or SiftingIO legacy data."
   };
   if(STOCKS.has(symbol)) return {
-    symbol,assetClass:symbol==="NVDA"?"stocks":"indices",primaryProvider:"SiftingIO",browserDirectRest:false,browserDirectWs:false,
-    volumeSupported:symbol==="NVDA",providerSymbols:{siftingio:symbol},quoteBasis:symbol==="NVDA"?"US listed equity reference":"aggregated US index reference",
-    note:symbol==="NVDA"?"SiftingIO NVIDIA reference bars; regular US market sessions only.":"SiftingIO index reference bars; provider symbol entitlement and naming must be confirmed before live trading use."
+    symbol,assetClass:symbol==="NVDA"?"stocks":"indices",primaryProvider:symbol==="NVDA"?"SiftingIO":null,fallbackProvider:"BiQuote",browserDirectRest:false,browserDirectWs:false,
+    volumeSupported:symbol==="NVDA",providerSymbols:{siftingio:symbol,biquote:symbol==="US100"?"USTEC":symbol},biQuoteSymbol:null,fallbackBiQuoteSymbol:symbol==="US100"?"USTEC":symbol,quoteBasis:symbol==="NVDA"?"SiftingIO NVIDIA equity reference":null,unsupported:symbol!=="NVDA",
+    note:symbol==="NVDA"?"SiftingIO NVIDIA reference; regular US market sessions only.":"No verified primary feed is configured for US100. BiQuote USTEC is fallback only and must not be promoted to primary."
   };
   return null;
 }

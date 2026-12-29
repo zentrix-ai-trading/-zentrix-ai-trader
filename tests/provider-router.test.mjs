@@ -12,7 +12,8 @@ test("routes crypto to Binance first and uses SiftingIO as explicit fallback", (
   const btc=resolveProviderRoute("BTCUSD");
   assert.equal(btc.assetClass,"crypto");
   assert.equal(btc.primaryProvider,"Binance");
-  assert.equal(btc.fallbackProvider,"SiftingIO");
+  assert.equal(btc.fallbackProvider,"BiQuote");
+  assert.equal(btc.biQuoteSymbol,"BTCUSD");
   assert.equal(btc.providerSymbols.binance,"BTCUSDT");
   assert.equal(btc.providerSymbols.siftingio,"BTCUSD");
   assert.equal(btc.browserDirectRest,true);
@@ -25,6 +26,8 @@ test("routes crypto to Binance first and uses SiftingIO as explicit fallback", (
   const xau=resolveProviderRoute("XAUUSD");
   assert.equal(xau.assetClass,"commodities");
   assert.equal(xau.primaryProvider,"SiftingIO");
+  assert.equal(xau.fallbackProvider,"BiQuote");
+  assert.equal(xau.biQuoteSymbol,"XAUUSD");
   assert.equal(xau.providerSymbols.siftingio,"XAUUSD");
   assert.equal(xau.providerSymbols.binance,undefined);
   assert.equal(siftingIoProductForSymbol("XAUUSD"),"com");
@@ -32,15 +35,27 @@ test("routes crypto to Binance first and uses SiftingIO as explicit fallback", (
   const eur=resolveProviderRoute("EURUSD");
   assert.equal(eur.assetClass,"forex");
   assert.equal(eur.primaryProvider,"SiftingIO");
+  assert.equal(eur.fallbackProvider,"BiQuote");
+  assert.equal(eur.biQuoteSymbol,"EURUSD");
   assert.equal(eur.providerSymbols.siftingio,"EURUSD");
   assert.equal(siftingIoProductForSymbol("EURUSD"),"fx");
 
   const nvda=resolveProviderRoute("NVDA");
   assert.equal(nvda.assetClass,"stocks");
   assert.equal(nvda.primaryProvider,"SiftingIO");
+  assert.equal(nvda.fallbackProvider,"BiQuote");
+  assert.equal(nvda.biQuoteSymbol,null);
+  assert.equal(nvda.fallbackBiQuoteSymbol,"NVDA");
   assert.equal(siftingIoProductForSymbol("NVDA"),"us");
   assert.equal(resolveProviderRoute("US100").assetClass,"indices");
+  assert.equal(resolveProviderRoute("US100").primaryProvider,null);
+  assert.equal(resolveProviderRoute("US100").fallbackProvider,"BiQuote");
+  assert.equal(resolveProviderRoute("US100").fallbackBiQuoteSymbol,"USTEC");
   assert.equal(resolveProviderRoute("NASDAQ").assetClass,"indices");
+  assert.equal(resolveProviderRoute("NASDAQ").primaryProvider,null);
+  assert.equal(resolveProviderRoute("NASDAQ").fallbackProvider,"BiQuote");
+  assert.equal(resolveProviderRoute("NASDAQ").biQuoteSymbol,null);
+  assert.equal(resolveProviderRoute("NASDAQ").unsupported,true);
   for (const removed of ["USDJPY","AAPL","QQQ","SPY","DIA"]) assert.equal(resolveProviderRoute(removed),null);
   assert.equal(resolveProviderRoute("UNKNOWN"),null);
 });

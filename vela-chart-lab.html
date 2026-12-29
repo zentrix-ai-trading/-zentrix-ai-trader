@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#050805"><title>ZENTRIX · Vela BiQuote Lab</title><link rel="stylesheet" href="./vela-chart-lab.css"></head>
+<body><header><a href="./">← ZENTRIX</a><strong>CHART ENGINE LAB</strong><span>EXPERIMENTAL · NOT PRODUCTION</span></header>
+<main><section class="intro"><p>ISOLATED CHART ENGINE TEST</p><h1>Vela inside ZENTRIX</h1><div id="status" role="status">Checking your signed-in session…</div></section>
+<section class="toolbar"><label>MARKET<select id="market"><option>XAUUSD</option><option>XAGUSD</option><option>EURUSD</option><option>GBPUSD</option><option>BTCUSD</option><option>ETHUSD</option><option>NVDA</option><option>US100</option></select></label>
+<label>TIMEFRAME<select id="tf"><option value="1">1m</option><option value="5">5m</option><option value="15">15m</option><option value="30">30m</option><option value="60">1h</option><option value="240">4h</option><option value="D">1D</option></select></label><button id="load" type="button">Load chart</button></section>
+<div id="chart" aria-label="Vela chart workspace"></div>
+<p class="notice">This isolated lab requests historical OHLC directly from the documented BiQuote public REST feed after confirming your ZENTRIX sign-in. It labels the BiQuote quote basis and does not claim OANDA matching, exchange volume, order flow, or broker execution. Live streaming is not connected in this phase. NASDAQ Composite is deliberately not offered; US100 maps to USTEC (Nasdaq-100 proxy).</p></main>
+<script type="module" src="./vela-chart-lab.js"></script></body></html>

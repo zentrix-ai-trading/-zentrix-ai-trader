@@ -6,15 +6,18 @@ A mobile-first market-analysis workspace backed by Supabase. ZENTRIX analyses ma
 - Supabase email/password authentication and owner-restricted workspace access.
 - Multi-timeframe market analysis, technical indicators, market-structure evidence and chart annotations.
 - OpenRouter-powered natural-language conversation and analysis explanations.
-- Binance public spot market data as the primary BTC/ETH feed.
-- SiftingIO as the server-side reference feed for Forex, commodities, US equities, fundamentals, and aggregated crypto fallback.
+- BiQuote public REST OHLC and SignalR live-tick integration for mapped instruments (no API key for documented public reads); exact source and quote basis are labelled.
+- A workspace audit control tests all nine configured instruments, seven documented intervals, strict quote freshness, and observed SignalR ticks.
+- Binance public spot market data remains an explicit BTC/ETH alternative/fallback where BiQuote is unavailable.
+- SiftingIO remains the existing server-side reference fallback for instruments/timeframes BiQuote cannot verify.
 - Economic-calendar ingestion and data-quality / freshness checks.
 - Manual chart drawing tools, saved conversations and an illustrative risk calculator.
 - Explicit manual-execution-only positioning. No broker account is connected and ZENTRIX does not place orders.
 
 ## Live data architecture (migration in progress)
-- Binance Public Vision is the primary BTC/ETH spot source. Its USDT-quoted markets are reference proxies and may differ from USD spot.
-- SiftingIO is the selected server-side source for Forex, spot commodities, US equities and fundamentals. Its WebSocket is authenticated server-side; the browser never receives the API key.
+- BiQuote is attempted first for mapped instruments using public REST OHLC and a SignalR live stream. BiQuote quotes are indicative broker references, not guaranteed execution prices.
+- ZENTRIX maps US100 to BiQuote USTEC (US Tech 100 / Nasdaq-100 proxy) only; it deliberately does not map NASDAQ Composite to USTEC.
+- BiQuote intraday coverage is verified per symbol and timeframe at runtime; failures fall through to the pre-existing provider path without silently changing the displayed provider.
 - SiftingIO aggregated crypto is a fallback only. It is never silently mixed with Binance candles; the source and quote basis are explicitly labelled.
 - Existing `market_data` history and legacy provider rows are retained. New SiftingIO candles use the existing schema and a distinct `source_id` / `provider_name`.
 - A successful deployment is not proof of live feed health. Each symbol/timeframe must pass a fresh REST sync, quote timestamp, WebSocket tick, stale-feed and reconnect check before being marked ready.
