@@ -1259,3 +1259,7 @@ body{--z-spot-x:50%;--z-spot-y:22%}body::before{will-change:transform,opacity;an
 
 /* Vela is the default chart engine; legacy chart remains only as rollback. */
 #vela-chart-host{width:100%;height:clamp(420px,68vh,760px);min-height:420px;background:#080d08;border:1px solid #293b29;border-radius:10px;overflow:hidden;position:relative}#vela-preview-status{font:10px "DM Mono",monospace!important;color:#91b69a!important;padding:6px 8px!important}#vela-chart-host[hidden]{display:none!important}
+
+
+/* ZENTRIX owns the workspace presentation; Vela remains an embedded chart engine. */
+#vela-preview-status{display:none!important}
