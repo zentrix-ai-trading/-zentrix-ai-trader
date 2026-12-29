@@ -3372,6 +3372,7 @@ async function performZentrixVelaPreviewStartup(force = null) {
   if(zentrixVelaPreviewActive)return {ok:true,alreadyActive:true};
   let symbol=selectedSymbol(),startupTimeframe=activeTf;
   activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;localMtfAnalysis=null;pinnedCursor=null;cursorState=null;zentrixVelaCursorState=null;zentrixVelaViewportState=null;updateMtfMatrixUI(null);
+  $("chart-symbol").textContent=symbol;$("chart-price").textContent="—";$("chart-time").textContent="VELA · VERIFYING MARKET DATA";
   const candidates=resolveZentrixVelaProviderCandidates(symbol);
   if(!candidates.length){
     const reason=symbol+" has no verified primary or explicitly mapped fallback provider.";
