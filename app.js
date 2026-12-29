@@ -42,6 +42,60 @@ import {
 } from "./provider-router.js";
 
 const $ = id => document.getElementById(id);
+
+// Public-facing market-data branding: providers remain internal implementation details.
+// Only rendered UI text/labels are rebranded; routing, diagnostics and source metadata stay intact.
+const ZENTRIX_PROVIDER_BRAND_RULES = [
+  /SiftingIO/gi,
+  /BiQuote/gi,
+  /Binance(?:\s+Public(?:\s+Vision)?)?/gi,
+];
+function brandZentrixVisibleText(value) {
+  let branded = String(value ?? "");
+  for (const rule of ZENTRIX_PROVIDER_BRAND_RULES) branded = branded.replace(rule, "ZENTRIX");
+  return branded;
+}
+function applyZentrixProviderBranding(root = document.body) {
+  if (!root) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      if (!parent || /^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|INPUT)$/i.test(parent.tagName)) return NodeFilter.FILTER_REJECT;
+      return /SiftingIO|BiQuote|Binance/i.test(node.nodeValue || "") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    }
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) node.nodeValue = brandZentrixVisibleText(node.nodeValue);
+  if (root.nodeType === Node.ELEMENT_NODE) {
+    for (const attr of ["title", "aria-label", "data-tooltip"]) {
+      const value = root.getAttribute?.(attr);
+      if (value && /SiftingIO|BiQuote|Binance/i.test(value)) root.setAttribute(attr, brandZentrixVisibleText(value));
+    }
+  }
+}
+if (typeof document !== "undefined" && document.body) {
+  applyZentrixProviderBranding();
+  const zentrixBrandObserver = new MutationObserver(records => {
+    for (const record of records) {
+      if (record.type === "characterData") {
+        if (/SiftingIO|BiQuote|Binance/i.test(record.target.nodeValue || "")) {
+          record.target.nodeValue = brandZentrixVisibleText(record.target.nodeValue);
+        }
+      } else {
+        for (const node of record.addedNodes || []) {
+          if (node.nodeType === Node.TEXT_NODE) {
+            if (/SiftingIO|BiQuote|Binance/i.test(node.nodeValue || "")) node.nodeValue = brandZentrixVisibleText(node.nodeValue);
+          } else if (node.nodeType === Node.ELEMENT_NODE) {
+            applyZentrixProviderBranding(node);
+          }
+        }
+      }
+    }
+  });
+  zentrixBrandObserver.observe(document.body, { subtree: true, childList: true, characterData: true });
+}
+
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
