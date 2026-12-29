@@ -63,27 +63,6 @@
     <button type="button" data-mtf="5m" class="mtf-cell muted"><b>5M</b><span>—</span></button>
     <button type="button" data-mtf="1m" class="mtf-cell muted"><b>1M</b><span>—</span></button>
   </div>
-  <div class="drawing-toolbar" role="toolbar" aria-label="Chart drawing and navigation tools">
-    <span class="drawing-label">TOOLS</span>
-    <button type="button" data-draw-tool="pan" class="active" title="Hand tool · drag to pan">✋ Hand</button>
-    <button type="button" data-draw-tool="crosshair" title="Crosshair cursor">＋ Cross</button>
-    <button type="button" data-draw-tool="cursor" title="Select and move drawings">↖ Select</button>
-    <button type="button" data-draw-tool="trendline" title="Trendline">╱ Trend</button>
-    <button type="button" data-draw-tool="arrow" title="Draw an arrow">➤ Arrow</button>
-    <button type="button" data-draw-tool="horizontal" title="Horizontal price line">― H-Line</button>
-    <button type="button" data-draw-tool="vertical" title="Vertical time line">│ V-Line</button>
-    <button type="button" data-draw-tool="zone" title="Rectangle / price zone">▱ Zone</button>
-    <button type="button" data-draw-tool="fib" title="Fibonacci retracement">Fib</button>
-    <button type="button" data-draw-tool="rr_long" title="Long Position drawing tool · default 1:3 risk/reward">▲ Long Position</button>
-    <button type="button" data-draw-tool="rr_short" title="Short Position drawing tool · default 1:3 risk/reward">▼ Short Position</button>
-    <button type="button" data-draw-tool="measure" title="Measure price and time distance">↔ Measure</button>
-    <button type="button" data-draw-tool="text" title="Add text note">T Text</button>
-    <button type="button" data-draw-tool="eraser" title="Erase drawing">⌫ Erase</button>
-    <button type="button" id="drawing-undo" title="Undo last drawing" disabled>↶ Undo</button>
-    <button type="button" id="drawing-redo" title="Redo last undone drawing" disabled>↷ Redo</button>
-    <button type="button" id="drawing-clear" title="Clear manual drawings">Clear</button>
-    <span class="drawing-hint">AI cursor operates when Zentrix analyses or draws</span>
-  </div>
   <div id="ai-layer-strip" class="ai-layer-strip" role="group" aria-label="AI overlay layers">
     <span class="ai-layer-title" aria-label="AI overlay layers"><svg class="ai-layer-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 14.1 9.9 21.2 12l-7.1 2.1L12 21.2l-2.1-7.1L2.8 12l7.1-2.1L12 2.8Z"/><path d="m19 2 .7 2.3L22 5l-2.3.7L19 8l-.7-2.3L16 5l2.3-.7L19 2Z"/></svg><span>AI LAYERS</span></span>
     <button type="button" id="ai-layers-toggle" class="layer-chip active" title="Show or hide AI analysis overlays">ON</button>
@@ -114,7 +93,7 @@
   <div id="vela-chart-host" aria-label="Vela primary chart workspace" hidden style="height:min(70vh,720px);min-height:420px;background:#080d08;border:1px solid #293b29;border-radius:8px;overflow:hidden"></div>
   <div id="vela-preview-status" role="status" hidden style="padding:8px 10px;color:#a9c5a8;font:11px ui-monospace,monospace">Vela primary chart · connected to the selected primary market-data feed.</div>
   <div id="multi-chart-grid" class="multi-chart-grid hidden" aria-label="Four-chart multi-timeframe layout"></div>
-  <div class="chart-foot"><span id="chart-time">LAST CANDLE: —</span><span id="chart-overlay-status">AI LAYERS: READY</span><span>ASIA / KOLKATA · UTC+5:30</span></div>
+  <div class="chart-foot"><span id="chart-time">LAST CANDLE: —</span><span id="chart-overlay-status">AI LAYERS: READY</span><span>ASIA / KOLKATA · UTC+5:30</span><a class="vela-attribution-link" href="https://github.com/LuxAlgo/Vela" target="_blank" rel="noopener noreferrer">Vela™</a></div>
 </section>
 <aside class="analyst-panel panel"><div class="analyst-heading"><div class="ai-mark">✦</div><div><h2>Zentrix</h2><small>AI market analyst</small></div><div class="analyst-meta"><span id="model-identity" class="pill muted" title="Selected AI provider and model">KIMI K3.1 PRO</span></div></div><nav class="analysis-modes" aria-label="Analysis modes">
  <button type="button" class="active" data-prompt="Perform a full evidence-led market analysis of {symbol}. Assess trend, structure, momentum, volatility, key levels, relevant timeframes, data quality and whether a valid setup exists. Do not force a trade.">Full analysis</button>
