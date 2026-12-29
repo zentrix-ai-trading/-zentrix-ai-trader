@@ -3326,7 +3326,16 @@ async function syncZentrixVelaMarket() {
     return {ok:false,reason:String(error?.message||error)};
   }
 }
-async function toggleZentrixVelaPreview(force = null) {
+let zentrixVelaStartupPromise=null;
+async function toggleZentrixVelaPreview(force=null){
+  if(zentrixVelaPreviewActive)return {ok:true,alreadyActive:true};
+  if(zentrixVelaStartupPromise)return zentrixVelaStartupPromise;
+  const pending=performZentrixVelaPreviewStartup(force);
+  zentrixVelaStartupPromise=pending;
+  try{return await pending;}
+  finally{if(zentrixVelaStartupPromise===pending)zentrixVelaStartupPromise=null;}
+}
+async function performZentrixVelaPreviewStartup(force = null) {
   const button=$("vela-preview-toggle"),legacyHost=$("chart"),velaHost=$("vela-chart-host"),status=$("vela-preview-status");
   const enable=force===null?!zentrixVelaPreviewActive:Boolean(force);
   if(!button||!legacyHost||!velaHost||!currentSession)return {ok:false,reason:"Authenticated chart workspace is not ready."};
