@@ -3570,13 +3570,6 @@ async function performZentrixVelaPreviewStartup(force = null) {
       // the legacy chart timer against a hidden, unrelated candle series.
       // Keep Vela's required chart-library attribution visible; provider labels are branded separately.
     }catch(error){console.warn("[ZENTRIX Vela native chart settings]",error);}
-    try{
-      const state=zentrixVelaPreview.getState?.();
-      if(state?.charts?.length){
-        state.charts=state.charts.map(cell=>({...cell,statuslineParts:{...(cell.statuslineParts||{}),market:false}}));
-        zentrixVelaPreview.applyState?.(state);
-      }
-    }catch(error){console.warn("[ZENTRIX Vela status-line branding]",error);}
     bindZentrixVelaNativeMarketEvents();
     let selected=await loadZentrixVelaMarket(zentrixVelaPreview.chart,symbol,startupTimeframe);
     for(let attempt=0;attempt<3;attempt++){
