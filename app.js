@@ -2991,7 +2991,7 @@ async function syncZentrixVelaMarket() {
     zentrixVelaCursorState=null;zentrixVelaViewportState=null;connectZentrixVelaContextBridge();
     const drawings=syncZentrixDrawingsToVela();
     if(!drawings.ok)throw new Error(drawings.reason||"Drawing sync failed after market switch.");
-    if(status)status.textContent="VELA PRIMARY · "+symbol+" · "+activeTf+" · "+route.quoteBasis+" · "+primary+" · chart and AI share this validated feed.";
+    if(status)status.textContent="ZENTRIX · "+symbol+" · "+activeTf+" · chart and AI context synchronized.";
     return {ok:true,symbol,timeframe,drawings};
   }catch(error){
     if(generation===zentrixVelaMarketChangeGeneration&&status)status.textContent="Vela market switch failed: "+(error?.message||String(error))+".";
@@ -3136,9 +3136,9 @@ async function toggleZentrixVelaPreview(force = null) {
     $("multi-chart-grid")?.classList.add("hidden");
     document.querySelector(".chart-panel")?.classList.remove("vela-active");
     $("chart-time").textContent="VELA UNAVAILABLE · NO CHART DATA CLAIMED";
-    $("feed-pill").textContent="VELA · STARTUP FAILED";
+    $("feed-pill").textContent="CHART STARTUP FAILED";
     $("feed-pill").className="pill bad";
-    $("feed-label").textContent="VELA CHART NOT ACTIVE";
+    $("feed-label").textContent="ZENTRIX CHART NOT ACTIVE";
     $("feed-detail").textContent="Legacy BiQuote chart is suppressed. No active chart provider is being claimed.";
     if (status) { status.hidden = false; status.textContent = "VELA STARTUP FAILED · " + (error?.message || String(error)) + " · Legacy chart hidden; no false provider status will be shown."; }
     console.error("[ZENTRIX Vela startup failed; legacy chart suppressed]",error);
