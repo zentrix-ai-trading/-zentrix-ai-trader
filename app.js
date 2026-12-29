@@ -3211,7 +3211,7 @@ async function loadZentrixVelaMarket(chart,symbol,timeframe){
       await chart.setMarket({symbol:candidate.key+":"+candidate.providerSymbol,timeframe:velaTimeframe});
       await chart.historyComplete();
       const cached=zentrixVelaBarsCache.get(symbol+"|"+timeframe);
-      if(!cached?.result?.closedCandles?.length)throw new Error(candidate.provider+" history completed without validated candles.");
+      if((cached?.result?.closedCandles?.length||0)<20)throw new Error(candidate.provider+" history completed with only "+(cached?.result?.closedCandles?.length||0)+" validated candles; at least 20 are required.");
       return {...candidate,cached};
     }catch(error){
       failures.push(candidate.provider+" ("+candidate.role+"): "+(error?.message||String(error)));
