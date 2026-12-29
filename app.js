@@ -3336,8 +3336,9 @@ async function loadZentrixVelaMarket(chart,symbol,timeframe){
   if(!velaTimeframe)throw new Error("Unsupported Vela timeframe: "+timeframe);
   for(const candidate of candidates){
     let candidateError=null;
-    const maxAttempts=candidate.key==="biquote"?1:2; // BiQuote adapter already retries bounded REST failures internally.
-    for(let attempt=0;attempt<maxAttempts;attempt++){
+    // BiQuote performs its own bounded REST retry; avoid multiplying its timeout.
+    for(let attempt=0;attempt<2;attempt++){
+      if(candidate.key==="biquote"&&attempt>0)break;
       try{
         await chart.setMarket({symbol:candidate.key+":"+candidate.providerSymbol,timeframe:velaTimeframe});
         await chart.historyComplete();
@@ -3391,7 +3392,7 @@ async function syncZentrixVelaMarket() {
     $("feed-pill").textContent="ZENTRIX · "+(activeSnapshot.isFresh?"FRESH":"STALE");
     $("feed-pill").className="pill "+(activeSnapshot.isFresh?"good":"warn");
     $("feed-label").textContent="ZENTRIX VERIFIED MARKET DATA";
-    $("feed-detail").textContent="Validated market reference. Freshness and source integrity are checked internally."+(selected.failures?.length?" Provider fallback diagnostics are available in the internal audit.":"");
+    $("feed-detail").textContent="Validated market reference. Vela live polling is active; freshness and source integrity are checked internally."+(selected.failures?.length?" Provider fallback diagnostics are available in the internal audit.":"");
     updateAIContextPill();
     void connectLiveMarketStream();
     const routeDiagnostics=selected.failures?.length?" · Primary provider diagnostics: "+selected.failures.join(" | "):"";
