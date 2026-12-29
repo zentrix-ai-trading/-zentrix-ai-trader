@@ -2325,7 +2325,7 @@ async function runAnalysis(prompt){
          liveCandle=activeSnapshot.formingCandle;
          mtfBarsCache[symbol+":"+requestedTimeframe]=currentBars.slice(-180);
          for(const tf of Object.keys(tfBars))mtfBarsCache[symbol+":"+tf]=tfBars[tf].slice(-180);
-         localMtfAnalysis=analyzeMultiTimeframe(symbol,tfBars,{activeTimeframe:activeTf,skipFreshness:false});
+         localMtfAnalysis=analyzeMultiTimeframe(symbol,tfBars,{activeTimeframe:requestedTimeframe,skipFreshness:false});
          if(failedTfs.length)localMtfAnalysis.missing_timeframes=[...new Set([...(localMtfAnalysis.missing_timeframes||[]),...failedTfs])];
          data=buildSnapshotAnalysisPayload(activeSnapshot,localMtfAnalysis,tfBars);
          data.analysis.source_validation.trusted_for_trade_analysis=false;
