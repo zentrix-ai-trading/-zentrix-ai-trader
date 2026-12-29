@@ -3254,6 +3254,9 @@ async function loadZentrixVelaMarket(chart,symbol,timeframe){
 async function syncZentrixVelaMarket() {
   if(!zentrixVelaPreviewActive)return {ok:true,skipped:true};
   const chart=zentrixVelaChart(),symbol=selectedSymbol(),timeframe=activeTf,velaHost=$("vela-chart-host");
+  activeChartProvider=null;activeSnapshot=null;currentBars=[];liveCandle=null;barTimes=[];liveChartContext=null;chartHasData=false;
+  zentrixVelaBarsCache.delete(symbol+"|"+timeframe);
+  updateAIContextPill();
   if(velaHost){velaHost.hidden=false;velaHost.style.visibility="hidden";}
   if(!chart?.setMarket){const reason="Vela chart is not ready for a market switch.";const status=$("vela-preview-status");if(status)status.textContent=reason;return {ok:false,reason};}
   const generation=++zentrixVelaMarketChangeGeneration,status=$("vela-preview-status");
