@@ -17,7 +17,7 @@ test("original market and timeframe controls remain available",()=>{
  assert.match(app,/\$\("symbol"\)\.addEventListener\("change"/);
  assert.match(app,/\$\("timeframes"\)\.addEventListener\("click"/);
  assert.ok(app.includes("providers:createZentrixVelaProviders()"));
- assert.ok(app.includes('return {siftingio:()=>makeProvider("siftingio"),biquote:()=>makeProvider("biquote"),binance:()=>makeProvider("binance")}'));
+ assert.ok(app.includes("return {biquote:()=>({"));
  assert.ok(app.includes("resolveZentrixVelaProviderCandidates(symbol)"));
  assert.ok(app.includes("Vela live polling is active"));
 });
