@@ -3254,7 +3254,7 @@ async function syncZentrixVelaMarket() {
   if(status)status.textContent="ZENTRIX · "+symbol+" · "+timeframe+" · resolving configured provider";
   try{
     const selected=await loadZentrixVelaMarket(chart,symbol,timeframe);
-    if(generation!==zentrixVelaMarketChangeGeneration)return await syncZentrixVelaMarket();
+    if(generation!==zentrixVelaMarketChangeGeneration)return {ok:false,reason:"Vela refresh was superseded by a newer market or timeframe selection."};
     const result=selected.cached.result;
     activeChartProvider=result.provider;
     activeSnapshot=buildMarketDataSnapshot({symbol,timeframe,provider:result.provider,providerSymbol:result.providerSymbol,quoteBasis:result.quoteBasis,closedCandles:result.closedCandles,formingCandle:result.formingCandle,rejectedCount:result.rejected||0});
