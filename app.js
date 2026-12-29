@@ -693,54 +693,8 @@ async function connectLiveMarketStream(){
     return;
   }
   if(activeChartProvider!=="BiQuote"){closeLiveMarketStream(false);return;}
-  if(liveMarketSocket&&liveStreamSymbol===symbol&&[WebSocket.OPEN,WebSocket.CONNECTING].includes(liveMarketSocket.readyState))return;
-  // Refresh JWT before opening/reconnecting WS so expired tokens do not cause 401 loops.
-  let accessToken=currentSession.access_token;
-  try{
-    const {data}=await supabase.auth.getSession();
-    if(data?.session?.access_token){currentSession=data.session;accessToken=data.session.access_token;}
-  }catch(_){}
-  if(!accessToken||symbol!==selectedSymbol()||document.visibilityState==="hidden"||liveStreamBlocked)return;
-  closeLiveMarketStream(false);
-  const generation=liveStreamGeneration,socketUrl=SUPABASE_URL.replace(/^https:/,"wss:")+"/functions/v1/zentrix-live-stream?symbol="+encodeURIComponent(symbol);
-  liveStreamSymbol=symbol;liveCandle=null;liveStreamConnectedAtMs=0;
-  try{
-    const ws=new WebSocket(socketUrl,["jwt-"+accessToken]);liveMarketSocket=ws;
-    $("feed-label").textContent="CONNECTING LIVE PRICE STREAM";
-    $("feed-detail").textContent="Authenticating a private SiftingIO stream for "+symbol+". Provider credentials remain server-side.";
-    ws.onopen=()=>{if(generation!==liveStreamGeneration)return;liveReconnectAttempt=0;};
-    ws.onmessage=event=>{
-      if(generation!==liveStreamGeneration)return;
-      let message;try{message=JSON.parse(event.data);}catch(_){return;}
-      if(message.type==="stream_connected"){
-        liveStreamConnectedAtMs=Date.now();
-        $("feed-label").textContent="LIVE STREAM CONNECTED";
-        $("feed-pill").textContent="LIVE · SIFTINGIO";$("feed-pill").className="pill good";
-        $("feed-detail").textContent="SiftingIO live price stream · "+symbol+" · waiting for first tick. Current forming candle is provisional until the next full timeframe boundary.";
-        return;
-      }
-      if(message.type==="tick"){applyLiveTick(message);return;}
-      if(message.type==="stream_restarting"||message.type==="stream_disconnected"){
-        $("feed-label").textContent="RECONNECTING LIVE STREAM";
-        $("feed-detail").textContent="Refreshing the secure market-data connection. Historical candles remain visible.";
-        return;
-      }
-      if(message.type==="stream_error"){
-        liveStreamBlocked=message.permanent===true;
-        $("feed-label").textContent="LIVE STREAM UNAVAILABLE";
-        $("feed-pill").textContent="STREAM UNAVAILABLE";$("feed-pill").className="pill warn";
-        $("feed-detail").textContent=String(message.message||"Provider did not permit this live stream.")+" Historical snapshots remain available; verify your SiftingIO WebSocket plan and symbol entitlement.";
-        try{ws.close(1011,"provider stream unavailable");}catch(_){}
-      }
-    };
-    ws.onerror=()=>{if(generation===liveStreamGeneration){$("feed-label").textContent="LIVE STREAM CONNECTION ERROR";}};
-    ws.onclose=()=>{if(generation!==liveStreamGeneration)return;liveMarketSocket=null;liveCandle=null;scheduleLiveReconnect(symbol,generation);};
-  }catch(error){
-    $("feed-label").textContent="LIVE STREAM ERROR";
-    $("feed-detail").textContent=String(error?.message||error);
-    scheduleLiveReconnect(symbol,generation);
-  }
 }
+
 function applyLiveTick(tick){
   if(multiChart?.isActive())multiChart.applyTick({...tick,provider:tick.provider||"BiQuote"});
   if(activeChartProvider==="Binance")return;
